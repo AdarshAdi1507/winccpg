@@ -1,0 +1,78 @@
+{
+    "description": "OEE Downtime Handler Configuration",
+    "table_name": "f_krones_oee_availability_wincc",
+    "monitored_tag": "MBPCL_KRONES_FL_WS_Cur_Prog_UDIntValue",
+    "hardcoded_values": {
+        "line_id": 1,
+        "equipment_id": 1
+    },
+    "state_codes": {
+        "0": {
+            "name": "Undefined",
+            "description": "Machine Off - not logged as downtime",
+            "log_downtime": false,
+            "column": null
+        },
+        "1": {
+            "name": "Production",
+            "description": "Machine running - used for batch_start/batch_end only",
+            "log_downtime": false,
+            "column": null
+        },
+        "2": {
+            "name": "Start up",
+            "description": "Machine starting up",
+            "log_downtime": true,
+            "column": "others"
+        },
+        "4": {
+            "name": "Run Down",
+            "description": "Dry run of the machine",
+            "log_downtime": true,
+            "column": "others"
+        },
+        "8": {
+            "name": "Clean",
+            "description": "Cleaning in place",
+            "log_downtime": true,
+            "column": "cleaning_in_place"
+        },
+        "16": {
+            "name": "Changeover",
+            "description": "Process changeover",
+            "log_downtime": true,
+            "column": "change_over"
+        },
+        "32": {
+            "name": "Maintenance",
+            "description": "Planned maintenance",
+            "log_downtime": true,
+            "column": "planned_maintenance"
+        },
+        "64": {
+            "name": "Break",
+            "description": "Break time",
+            "log_downtime": true,
+            "column": "others"
+        }
+    },
+    "database_columns": {
+        "new_columns": [
+            {
+                "name": "downtime_start",
+                "type": "TIMESTAMP WITHOUT TIME ZONE",
+                "description": "When the downtime state actually started"
+            },
+            {
+                "name": "downtime_end",
+                "type": "TIMESTAMP WITHOUT TIME ZONE",
+                "description": "When the downtime state ended"
+            },
+            {
+                "name": "state_code",
+                "type": "INTEGER",
+                "description": "The actual state code (2, 4, 8, 16, 32, 64)"
+            }
+        ]
+    }
+}

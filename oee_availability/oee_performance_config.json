@@ -1,0 +1,494 @@
+{
+    "table_name": "f_krones_oee_performance",
+    "equipment_master": {
+        "FILLER": {
+            "equipment_id": 1,
+            "equipment_code": "FILLER",
+            "prefix_name": "Filler",
+            "enabled": true
+        },
+        "BLOW_MOULDER": {
+            "equipment_id": 2,
+            "equipment_code": "BLOW_MOULDER",
+            "prefix_name": "Blow-Moulder",
+            "enabled": true
+        },
+        "LABELLER": {
+            "equipment_id": 3,
+            "equipment_code": "LABELLER",
+            "prefix_name": "Labeller",
+            "enabled": true
+        },
+        "VARIOFLASH_H": {
+            "equipment_id": 4,
+            "equipment_code": "VARIOFLASH_H",
+            "prefix_name": "VarioFlash-H",
+            "enabled": false
+        },
+        "PALLETIZER": {
+            "equipment_id": 5,
+            "equipment_code": "PALLETIZER",
+            "prefix_name": "Palletizer",
+            "enabled": true
+        },
+        "PACK_CONVEYOR": {
+            "equipment_id": 6,
+            "equipment_code": "PACK_CONVEYOR",
+            "prefix_name": "Pack-Conveyor",
+            "enabled": false
+        },
+        "NR_PACKER": {
+            "equipment_id": 7,
+            "equipment_code": "NR_PACKER",
+            "prefix_name": "NonReturn-Packer",
+            "enabled": false
+        }
+    },
+    "equipment_mappings": {
+        "FILLER": {
+            "performance_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "planned_production_time": {
+                "type": "null"
+            },
+            "machine_rated_speed": {
+                "type": "tag",
+                "tag_name": "MBPCL_KRONES_FL_WS_Cur_Mach_Spd",
+                "data_type": "numeric"
+            },
+            "good_units_output": {
+                "type": "tag",
+                "tag_name": "MBPCL_KRONES_FL_WS_Tot_Bottles",
+                "data_type": "bigint"
+            },
+            "not_scheduled": {
+                "type": "null"
+            },
+            "cleaning_in_place": {
+                "type": "null"
+            },
+            "external_cleaning": {
+                "type": "null"
+            },
+            "change_over": {
+                "type": "null"
+            },
+            "line_issue": {
+                "type": "null"
+            },
+            "external_cause": {
+                "type": "null"
+            },
+            "planned_maintenance": {
+                "type": "null"
+            },
+            "randd_trials": {
+                "type": "null"
+            },
+            "others": {
+                "type": "null"
+            }
+        },
+        "BLOW_MOULDER": {
+            "performance_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "planned_production_time": {
+                "type": "null"
+            },
+            "machine_rated_speed": {
+                "type": "tag",
+                "tag_name": "MBPCL_KRONES_BM_WS_Cur_Mach_Spd",
+                "data_type": "numeric"
+            },
+            "good_units_output": {
+                "type": "tag",
+                "tag_name": "MBPCL_KRONES_BM_WS_Tot_Bottles",
+                "data_type": "bigint"
+            },
+            "not_scheduled": {
+                "type": "null"
+            },
+            "cleaning_in_place": {
+                "type": "null"
+            },
+            "external_cleaning": {
+                "type": "null"
+            },
+            "change_over": {
+                "type": "null"
+            },
+            "line_issue": {
+                "type": "null"
+            },
+            "external_cause": {
+                "type": "null"
+            },
+            "planned_maintenance": {
+                "type": "null"
+            },
+            "randd_trials": {
+                "type": "null"
+            },
+            "others": {
+                "type": "null"
+            }
+        },
+        "LABELLER": {
+            "performance_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "planned_production_time": {
+                "type": "null"
+            },
+            "machine_rated_speed": {
+                "type": "tag",
+                "tag_name": "MBPCL_KRONES_LB_WS_Cur_Mach_Spd",
+                "data_type": "numeric"
+            },
+            "good_units_output": {
+                "type": "tag",
+                "tag_name": "MBPCL_KRONES_LB_WS_Tot_Bottles",
+                "data_type": "bigint"
+            },
+            "not_scheduled": {
+                "type": "null"
+            },
+            "cleaning_in_place": {
+                "type": "null"
+            },
+            "external_cleaning": {
+                "type": "null"
+            },
+            "change_over": {
+                "type": "null"
+            },
+            "line_issue": {
+                "type": "null"
+            },
+            "external_cause": {
+                "type": "null"
+            },
+            "planned_maintenance": {
+                "type": "null"
+            },
+            "randd_trials": {
+                "type": "null"
+            },
+            "others": {
+                "type": "null"
+            }
+        },
+        "VARIOFLASH_H": {
+            "performance_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "planned_production_time": {
+                "type": "null"
+            },
+            "machine_rated_speed": {
+                "type": "tag",
+                "tag_name": "MBPCL_KRONES_PK_WS_Cur_Mach_Spd_000",
+                "data_type": "numeric"
+            },
+            "good_units_output": {
+                "type": "tag",
+                "tag_name": "MBPCL_KRONES_PK_WS_Tot_Bottles_000",
+                "data_type": "bigint"
+            },
+            "not_scheduled": {
+                "type": "null"
+            },
+            "cleaning_in_place": {
+                "type": "null"
+            },
+            "external_cleaning": {
+                "type": "null"
+            },
+            "change_over": {
+                "type": "null"
+            },
+            "line_issue": {
+                "type": "null"
+            },
+            "external_cause": {
+                "type": "null"
+            },
+            "planned_maintenance": {
+                "type": "null"
+            },
+            "randd_trials": {
+                "type": "null"
+            },
+            "others": {
+                "type": "null"
+            }
+        },
+        "PALLETIZER": {
+            "performance_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "planned_production_time": {
+                "type": "null"
+            },
+            "machine_rated_speed": {
+                "type": "tag",
+                "tag_name": "MBPCL_KRONES_PT_WS_Cur_Mach_Spd_000",
+                "data_type": "numeric"
+            },
+            "good_units_output": {
+                "type": "tag",
+                "tag_name": "MBPCL_KRONES_PT_WS_Tot_Bottles_000",
+                "data_type": "bigint"
+            },
+            "not_scheduled": {
+                "type": "null"
+            },
+            "cleaning_in_place": {
+                "type": "null"
+            },
+            "external_cleaning": {
+                "type": "null"
+            },
+            "change_over": {
+                "type": "null"
+            },
+            "line_issue": {
+                "type": "null"
+            },
+            "external_cause": {
+                "type": "null"
+            },
+            "planned_maintenance": {
+                "type": "null"
+            },
+            "randd_trials": {
+                "type": "null"
+            },
+            "others": {
+                "type": "null"
+            }
+        },
+        "PACK_CONVEYOR": {
+            "performance_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "planned_production_time": {
+                "type": "null"
+            },
+            "machine_rated_speed": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            },
+            "good_units_output": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "bigint"
+            },
+            "not_scheduled": {
+                "type": "null"
+            },
+            "cleaning_in_place": {
+                "type": "null"
+            },
+            "external_cleaning": {
+                "type": "null"
+            },
+            "change_over": {
+                "type": "null"
+            },
+            "line_issue": {
+                "type": "null"
+            },
+            "external_cause": {
+                "type": "null"
+            },
+            "planned_maintenance": {
+                "type": "null"
+            },
+            "randd_trials": {
+                "type": "null"
+            },
+            "others": {
+                "type": "null"
+            }
+        },
+        "NR_PACKER": {
+            "performance_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "planned_production_time": {
+                "type": "null"
+            },
+            "machine_rated_speed": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            },
+            "good_units_output": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "bigint"
+            },
+            "not_scheduled": {
+                "type": "null"
+            },
+            "cleaning_in_place": {
+                "type": "null"
+            },
+            "external_cleaning": {
+                "type": "null"
+            },
+            "change_over": {
+                "type": "null"
+            },
+            "line_issue": {
+                "type": "null"
+            },
+            "external_cause": {
+                "type": "null"
+            },
+            "planned_maintenance": {
+                "type": "null"
+            },
+            "randd_trials": {
+                "type": "null"
+            },
+            "others": {
+                "type": "null"
+            }
+        }
+    },
+    "subscribed_tags": {
+        "FILLER": [
+            "MBPCL_KRONES_FL_WS_Cur_Mach_Spd",
+            "MBPCL_KRONES_FL_WS_Tot_Bottles"
+        ],
+        "BLOW_MOULDER": [
+            "MBPCL_KRONES_BM_WS_Cur_Mach_Spd",
+            "MBPCL_KRONES_BM_WS_Tot_Bottles"
+        ],
+        "LABELLER": [
+            "MBPCL_KRONES_LB_WS_Cur_Mach_Spd",
+            "MBPCL_KRONES_LB_WS_Tot_Bottles"
+        ],
+        "VARIOFLASH_H": [
+            "MBPCL_KRONES_PK_WS_Cur_Mach_Spd_000",
+            "MBPCL_KRONES_PK_WS_Tot_Bottles_000"
+        ],
+        "PALLETIZER": [
+            "MBPCL_KRONES_PT_WS_Cur_Mach_Spd_000",
+            "MBPCL_KRONES_PT_WS_Tot_Bottles_000"
+        ],
+        "PACK_CONVEYOR": [  
+        ],
+        "NR_PACKER": []
+    }
+}

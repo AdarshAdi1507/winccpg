@@ -1,0 +1,496 @@
+"""
+OEE Performance Handler - 1-Minute Interval Performance Tracking
+
+This module is responsible for:
+1. Loading configuration from JSON (oee_performance_config.json)
+2. Subscribing to WinCC tags (machine_rated_speed, good_units_output, state)
+3. Tracking performance data during Operating state (128)
+4. Inserting records every 1 minute with:
+   - Bottle delta (bottles produced in that minute)
+   - Machine speed
+   - Operating hours production (actual seconds in state 128)
+5. On state exit, insert final partial minute record
+
+Equipment: Filler, Blow Moulder, Labeller
+"""
+import json
+import os
+import sys
+import asyncio
+from decimal import Decimal
+from datetime import datetime
+from PySide6.QtCore import QObject, Signal
+from asyncua.common.subscription import SubHandler as BaseSubHandler
+from logger import get_logger
+from oee_availability.oee_performance_db import insert_oee_performance_record
+
+log = get_logger("OEE_PERF_HANDLER")
+
+# State code for Operating
+STATE_OPERATING = 128
+
+# Tracking interval (1 minute in seconds)
+TRACKING_INTERVAL = 60  # 60 seconds
+
+
+def get_resource_path(relative_path):
+    """Get the path to a resource, works for dev and PyInstaller bundle."""
+    try:
+        base_path = sys._MEIPASS
+    except AttributeError:
+        base_path = os.path.dirname(os.path.abspath(__file__))
+        base_path = os.path.dirname(base_path)  # Go up one level
+    return os.path.join(base_path, relative_path)
+
+
+class OEEPerformanceHandler(QObject):
+    """
+    Handles OEE performance tag monitoring and database inserts.
+    
+    This handler:
+    - Loads configuration from JSON file
+    - Tracks subscribed tags for each equipment (machine_rated_speed, good_units_output)
+    - Maps tag values to database columns based on config
+    - Inserts a new row whenever EITHER subscribed tag value changes (with both values)
+    """
+    
+    # Signal: equipment_code, tag_name, value, performance_id
+    record_inserted = Signal(str, str, object, int)
+    
+    # Signal: equipment_code, tag_name, error_message
+    insert_failed = Signal(str, str, str)
+    
+    def __init__(self, db_config, config_file_path=None, oee_queue=None):
+        """
+        Initialize the OEE Performance Handler.
+        
+        Args:
+            db_config: Database configuration dict with pg_host, pg_port, etc.
+            config_file_path: Path to the JSON configuration file. 
+                              If None, uses default path relative to this module.
+            oee_queue: Queue for batch writing OEE records (optional)
+        """
+        super().__init__()
+        self.db_config = db_config
+        self.oee_queue = oee_queue  # Queue for batch writing
+        
+        # Load configuration
+        if config_file_path is None:
+            config_file_path = get_resource_path(os.path.join('oee_availability', 'oee_performance_config.json'))
+        
+        self.config_file_path = config_file_path
+        self.oee_config = self._load_config(config_file_path)
+        self.table_name = self.oee_config.get('table_name', 'f_krones_oee_performance')
+        
+        # Track tag values for each equipment
+        # {equipment_code: {tag_name: value}}
+        self.tag_values = {}
+        
+        # Track which tags have received initial values
+        # We need BOTH tags to have values before we can insert
+        self.initialized_tags = {}  # {equipment_code: {tag_name: bool}}
+        
+        # Build reverse mapping: tag_name -> list of equipment_codes
+        self.tag_to_equipment = self._build_tag_to_equipment_map()
+        
+        # Statistics
+        self.insert_count = 0
+        self.error_count = 0
+        
+        log.info(f"OEE Performance Handler initialized with config from: {config_file_path}")
+        log.info(f"Target table: {self.table_name}")
+        log.info(f"Tag to equipment mapping: {self.tag_to_equipment}")
+    
+    def _load_config(self, config_file_path):
+        """Load configuration from JSON file."""
+        try:
+            with open(config_file_path, 'r') as f:
+                config = json.load(f)
+            log.info(f"Configuration loaded successfully from {config_file_path}")
+            return config
+        except Exception as e:
+            log.exception(f"Failed to load configuration from {config_file_path}")
+            raise
+    
+    def _build_tag_to_equipment_map(self):
+        """
+        Build a reverse mapping from tag names to equipment codes.
+        Returns: {tag_name: [equipment_code1, equipment_code2, ...]}
+        """
+        tag_to_equipment = {}
+        
+        subscribed_tags = self.oee_config.get('subscribed_tags', {})
+        equipment_master = self.oee_config.get('equipment_master', {})
+        
+        for equipment_code, tags in subscribed_tags.items():
+            # Only include enabled equipment
+            if equipment_master.get(equipment_code, {}).get('enabled', False):
+                for tag_name in tags:
+                    # Skip empty tag names
+                    if tag_name and tag_name.strip():
+                        if tag_name not in tag_to_equipment:
+                            tag_to_equipment[tag_name] = []
+                        tag_to_equipment[tag_name].append(equipment_code)
+        
+        return tag_to_equipment
+    
+    def get_all_subscribed_tags(self):
+        """
+        Get list of all unique tag names that need to be subscribed.
+        Only returns tags for enabled equipment.
+        
+        Returns:
+            list: List of unique tag names
+        """
+        return list(self.tag_to_equipment.keys())
+    
+    def get_enabled_equipment(self):
+        """
+        Get list of enabled equipment codes.
+        
+        Returns:
+            list: List of equipment codes that are enabled
+        """
+        equipment_master = self.oee_config.get('equipment_master', {})
+        return [
+            code for code, info in equipment_master.items()
+            if info.get('enabled', False)
+        ]
+    
+    async def handle_tag_data_change(self, node_id, tag_name, value, timestamp):
+        """
+        Handle a tag data change event.
+        
+        This method is called whenever a subscribed tag value changes.
+        It stores the tag value and inserts a record with BOTH values if the value changed.
+        
+        Args:
+            node_id: OPC UA node ID
+            tag_name: Browse name of the tag
+            value: New value of the tag
+            timestamp: Timestamp of the change
+        """
+        # Check if this tag is one we're monitoring
+        if tag_name not in self.tag_to_equipment:
+            log.debug(f"Tag {tag_name} not in OEE Performance subscription list, ignoring")
+            return
+        
+        # Process for each equipment that uses this tag
+        for equipment_code in self.tag_to_equipment[tag_name]:
+            await self._process_tag_change_for_equipment(equipment_code, tag_name, value, timestamp)
+    
+    async def _process_tag_change_for_equipment(self, equipment_code, tag_name, value, timestamp):
+        """
+        Process a tag change for a specific equipment.
+        
+        Args:
+            equipment_code: Equipment code (e.g., "FILLER")
+            tag_name: Name of the tag that changed
+            value: New value
+            timestamp: Timestamp of the change
+        """
+        log.info(f"Processing OEE Performance tag change: {equipment_code} / {tag_name} = {value}")
+        
+        # Initialize tracking structures if needed
+        if equipment_code not in self.tag_values:
+            self.tag_values[equipment_code] = {}
+            self.initialized_tags[equipment_code] = {}
+        
+        # Check if this is the first time we're seeing this tag
+        is_first_value = tag_name not in self.initialized_tags[equipment_code]
+        
+        if is_first_value:
+            self.initialized_tags[equipment_code][tag_name] = True
+            self.tag_values[equipment_code][tag_name] = value
+            log.info(f"Initial value for {equipment_code}/{tag_name}: {value}")
+            
+            # Insert record immediately with available data (don't wait for all tags)
+            log.info(f"Inserting initial record for {equipment_code}")
+            await self._insert_record_for_equipment(equipment_code, tag_name, timestamp)
+            return
+        
+        # Check if value has actually changed
+        previous_value = self.tag_values[equipment_code].get(tag_name)
+        if value == previous_value:
+            log.debug(f"[SKIP] {equipment_code}/{tag_name} unchanged: {value}")
+            return
+        
+        # Value changed - update stored value and insert record
+        log.info(f"[CHANGE] {equipment_code}/{tag_name} changed: {previous_value} -> {value}")
+        self.tag_values[equipment_code][tag_name] = value
+        
+        # Insert record with current values (even if not all tags are available)
+        # At least one tag has initialized, so we can insert with available data
+        await self._insert_record_for_equipment(equipment_code, tag_name, timestamp)
+    
+    def _has_all_required_tags(self, equipment_code):
+        """
+        Check if we have values for all required tags for this equipment.
+        
+        For performance, we need both machine_rated_speed and good_units_output.
+        
+        Args:
+            equipment_code: Equipment code
+            
+        Returns:
+            bool: True if all required tags have values
+        """
+        # Get the subscribed tags for this equipment
+        subscribed_tags = self.oee_config.get('subscribed_tags', {}).get(equipment_code, [])
+        
+        # Filter out empty tag names
+        required_tags = [t for t in subscribed_tags if t and t.strip()]
+        
+        # Log diagnostic info about what we have vs what we need
+        current_values = self.tag_values.get(equipment_code, {})
+        missing_tags = [t for t in required_tags if t not in current_values]
+        
+        if missing_tags:
+            log.debug(f"[DIAGNOSTIC] {equipment_code} missing tags: {missing_tags}")
+            log.debug(f"[DIAGNOSTIC] {equipment_code} has tags: {list(current_values.keys())}")
+            log.debug(f"[DIAGNOSTIC] {equipment_code} requires tags: {required_tags}")
+        
+        # Check if we have values for all of them
+        for tag in required_tags:
+            if tag not in self.tag_values.get(equipment_code, {}):
+                return False
+        
+        return len(required_tags) > 0
+    
+    async def _insert_record_for_equipment(self, equipment_code, triggered_by_tag, timestamp):
+        """
+        Insert a new OEE performance record for the given equipment.
+        
+        This method builds the record based on the equipment's column mapping configuration.
+        Will insert with whatever tag values are currently available (NULL for missing tags).
+        
+        Args:
+            equipment_code: Equipment code
+            triggered_by_tag: Tag that triggered the insert
+            timestamp: Timestamp of the change
+        """
+        try:
+            # Get current tag values (may be incomplete - that's OK, we'll use NULL)
+            current_values = self.tag_values.get(equipment_code, {})
+            subscribed_tags = self.oee_config.get('subscribed_tags', {}).get(equipment_code, [])
+            valid_tags = [t for t in subscribed_tags if t and t.strip()]
+            
+            # Log what we have
+            available_tags = [t for t in valid_tags if t in current_values and current_values[t] is not None]
+            missing_tags = [t for t in valid_tags if t not in current_values or current_values[t] is None]
+            
+            if missing_tags:
+                log.info(f"[PARTIAL DATA] {equipment_code}: inserting with {len(available_tags)}/{len(valid_tags)} tags (missing: {missing_tags})")
+            
+            # Get equipment mapping configuration
+            equipment_mappings = self.oee_config.get('equipment_mappings', {})
+            if equipment_code not in equipment_mappings:
+                log.error(f"No mapping configuration found for equipment: {equipment_code}")
+                self.insert_failed.emit(equipment_code, triggered_by_tag, "No mapping configuration")
+                return
+            
+            mapping = equipment_mappings[equipment_code]
+            equipment_master = self.oee_config.get('equipment_master', {})
+            equipment_info = equipment_master.get(equipment_code, {})
+            
+            # Build record data based on mapping
+            record_data = {}
+            
+            # Current timestamp for batch_start and batch_end
+            current_time = datetime.now()
+            
+            for column_name, column_config in mapping.items():
+                column_type = column_config.get('type')
+                
+                if column_type == 'hardcoded':
+                    # Use hardcoded value from config
+                    record_data[column_name] = column_config.get('value')
+                    
+                elif column_type == 'from_config':
+                    # Get value from equipment master config
+                    source = column_config.get('source')
+                    if source == 'equipment_master':
+                        record_data[column_name] = equipment_info.get('equipment_id')
+                    
+                elif column_type == 'tag':
+                    # Map from WinCC tag value - get current stored value
+                    mapped_tag_name = column_config.get('tag_name')
+                    data_type = column_config.get('data_type', 'numeric')
+                    
+                    # Get the current value from stored values
+                    raw_value = self.tag_values.get(equipment_code, {}).get(mapped_tag_name)
+                    
+                    # Convert value based on data type
+                    record_data[column_name] = self._convert_value(raw_value, data_type)
+                    
+                elif column_type == 'null':
+                    # Explicitly set to None
+                    record_data[column_name] = None
+                    
+                elif column_type == 'current_timestamp':
+                    # Use current timestamp
+                    record_data[column_name] = current_time
+                    
+                elif column_type == 'timestamp':
+                    # Use provided timestamp
+                    record_data[column_name] = timestamp
+            
+            # Insert the record
+            log.info(f"[INSERT] Inserting OEE performance record for {equipment_code}: {record_data}")
+            
+            # Get the value of the triggered tag for the signal
+            tag_value = self.tag_values.get(equipment_code, {}).get(triggered_by_tag)
+            
+            # Check if we should use queue (batch writing) or direct insert
+            if self.oee_queue:
+                # Use batch writer via queue
+                callback_info = {
+                    'equipment_code': equipment_code,
+                    'tag_name': triggered_by_tag,
+                    'tag_value': tag_value,
+                    'record_inserted_signal': self.record_inserted,
+                    'insert_failed_signal': self.insert_failed
+                }
+                
+                await self.oee_queue.put({
+                    'type': 'performance',
+                    'table_name': self.table_name,
+                    'data': record_data,
+                    'callback': callback_info
+                })
+                self.insert_count += 1
+                log.info(f"[QUEUED] OEE performance record queued for {equipment_code}")
+            else:
+                # Direct insert (fallback for backward compatibility)
+                success, performance_id = insert_oee_performance_record(
+                    self.db_config, 
+                    self.table_name, 
+                    record_data
+                )
+                
+                if success:
+                    self.insert_count += 1
+                    log.info(f"[SUCCESS] OEE performance record inserted: {equipment_code}, performance_id={performance_id}")
+                    self.record_inserted.emit(equipment_code, triggered_by_tag, tag_value, performance_id)
+                else:
+                    self.error_count += 1
+                    log.error(f"[FAILED] Failed to insert OEE performance record for {equipment_code}")
+                    self.insert_failed.emit(equipment_code, triggered_by_tag, "Database insert failed")
+                
+        except Exception as e:
+            self.error_count += 1
+            log.exception(f"Error inserting OEE performance record for {equipment_code}: {e}")
+            self.insert_failed.emit(equipment_code, triggered_by_tag, str(e))
+    
+    def _convert_value(self, value, data_type):
+        """
+        Convert a tag value to the appropriate database type.
+        
+        Args:
+            value: Raw value from tag
+            data_type: Target data type ('numeric', 'bigint', 'timestamp', 'text')
+            
+        Returns:
+            Converted value with default values for None (0 for numeric/bigint, None for others)
+        """
+        if value is None:
+            # Use default values for missing data
+            if data_type == 'numeric':
+                return Decimal('0')
+            elif data_type == 'bigint':
+                return 0
+            else:
+                return None
+            
+        try:
+            if data_type == 'numeric':
+                # Convert to Decimal for numeric columns
+                return Decimal(str(value))
+            elif data_type == 'bigint':
+                return int(value)
+            elif data_type == 'text':
+                return str(value)
+            elif data_type == 'timestamp':
+                return value  # Assume already a datetime
+            else:
+                # Default: return as-is
+                return value
+        except Exception as e:
+            log.warning(f"Failed to convert value '{value}' to {data_type}: {e}")
+            # Return default value on conversion error
+            if data_type == 'numeric':
+                return Decimal('0')
+            elif data_type == 'bigint':
+                return 0
+            else:
+                return None
+    
+    def get_current_tag_values(self, equipment_code):
+        """
+        Get current tag values for an equipment.
+        
+        Args:
+            equipment_code: Equipment code
+            
+        Returns:
+            dict: Current tag values {tag_name: value}
+        """
+        return dict(self.tag_values.get(equipment_code, {}))
+    
+    def get_statistics(self):
+        """
+        Get handler statistics.
+        
+        Returns:
+            dict: Statistics including insert count, error count, etc.
+        """
+        return {
+            'insert_count': self.insert_count,
+            'error_count': self.error_count,
+            'enabled_equipment': self.get_enabled_equipment(),
+            'subscribed_tags': self.get_all_subscribed_tags(),
+            'tag_values': dict(self.tag_values)
+        }
+
+
+class OEEPerformanceSubHandler(BaseSubHandler):
+    """
+    Custom OPC UA subscription handler for OEE performance monitoring.
+    
+    This handler receives data change notifications from OPC UA and forwards
+    them to the OEEPerformanceHandler for processing.
+    """
+    
+    def __init__(self, oee_performance_handler, node_tag_map):
+        """
+        Initialize the subscription handler.
+        
+        Args:
+            oee_performance_handler: OEEPerformanceHandler instance
+            node_tag_map: Dict mapping node_id to tag_name
+        """
+        self.oee_performance_handler = oee_performance_handler
+        self.node_tag_map = node_tag_map
+        log.info(f"OEE Performance subscription handler initialized with {len(node_tag_map)} tags")
+    
+    async def datachange_notification(self, node, val, data):
+        """
+        Called by OPC UA client when a subscribed tag value changes.
+        
+        Args:
+            node: OPC UA node
+            val: New value
+            data: Additional data including timestamps
+        """
+        try:
+            node_id = node.nodeid.to_string()
+            tag_name = self.node_tag_map.get(node_id, "UNKNOWN")
+            timestamp = data.monitored_item.Value.SourceTimestamp
+            
+            log.debug(f"OEE Performance data change: {tag_name} = {val}")
+            
+            # Forward to OEE Performance handler
+            await self.oee_performance_handler.handle_tag_data_change(node_id, tag_name, val, timestamp)
+            
+        except Exception as e:
+            log.exception(f"Error in OEE Performance subscription callback: {e}")

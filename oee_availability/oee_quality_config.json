@@ -1,0 +1,232 @@
+{
+    "table_name": "f_krones_oee_quality",
+    "equipment_master": {
+        "FILLER": {
+            "equipment_id": 1,
+            "equipment_code": "FILLER",
+            "prefix_name": "Filler",
+            "enabled": true
+        },
+        "BLOW_MOULDER": {
+            "equipment_id": 2,
+            "equipment_code": "BLOW_MOULDER",
+            "prefix_name": "Blow-Moulder",
+            "enabled": true
+        },
+        "LABELLER": {
+            "equipment_id": 3,
+            "equipment_code": "LABELLER",
+            "prefix_name": "Labeller",
+            "enabled": true
+        },
+        "VARIOFLASH_H": {
+            "equipment_id": 4,
+            "equipment_code": "VARIOFLASH_H",
+            "prefix_name": "VarioFlash-H",
+            "enabled": false
+        },
+        "PALLETIZER": {
+            "equipment_id": 5,
+            "equipment_code": "PALLETIZER",
+            "prefix_name": "Palletizer",
+            "enabled": true
+        },
+        "PACK_CONVEYOR": {
+            "equipment_id": 6,
+            "equipment_code": "PACK_CONVEYOR",
+            "prefix_name": "Pack-Conveyor",
+            "enabled": false
+        },
+        "NR_PACKER": {
+            "equipment_id": 7,
+            "equipment_code": "NR_PACKER",
+            "prefix_name": "NonReturn-Packer",
+            "enabled": false
+        }
+    },
+    "equipment_mappings": {
+        "FILLER": {
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "good_units_output": {
+                "type": "tag",
+                "tag_name": "MBPCL_KRONES_FL_WS_Tot_Bottles",
+                "data_type": "bigint"
+            },
+            "total_units_processed": {
+                "type": "null"
+            }
+        },
+        "BLOW_MOULDER": {
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "good_units_output": {
+                "type": "tag",
+                "tag_name": "MBPCL_KRONES_BM_WS_Tot_Bottles",
+                "data_type": "bigint"
+            },
+            "total_units_processed": {
+                "type": "null"
+            }
+        },
+        "LABELLER": {
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "good_units_output": {
+                "type": "tag",
+                "tag_name": "MBPCL_KRONES_LB_WS_Tot_Bottles",
+                "data_type": "bigint"
+            },
+            "total_units_processed": {
+                "type": "null"
+            }
+        },
+        "VARIOFLASH_H": {
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "good_units_output": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "bigint"
+            },
+            "total_units_processed": {
+                "type": "null"
+            }
+        },
+        "PALLETIZER": {
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "good_units_output": {
+                "type": "tag",
+                "tag_name": "MBPCL_KRONES_PT_WS_Tot_Bottles_000",
+                "data_type": "bigint"
+            },
+            "total_units_processed": {
+                "type": "null"
+            }
+        },
+        "PACK_CONVEYOR": {
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "good_units_output": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "bigint"
+            },
+            "total_units_processed": {
+                "type": "null"
+            }
+        },
+        "NR_PACKER": {
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "good_units_output": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "bigint"
+            },
+            "total_units_processed": {
+                "type": "null"
+            }
+        }
+    },
+    "subscribed_tags": {
+        "FILLER": ["MBPCL_KRONES_FL_WS_Tot_Bottles"],
+        "BLOW_MOULDER": [
+            "MBPCL_KRONES_BM_WS_Tot_Bottles"
+        ],
+        "LABELLER": [
+            "MBPCL_KRONES_LB_WS_Tot_Bottles"
+        ],
+        "VARIOFLASH_H": [],
+        "PALLETIZER": [
+            "MBPCL_KRONES_PT_WS_Tot_Bottles_000"
+        ],
+        "PACK_CONVEYOR": [],
+        "NR_PACKER": []
+    }
+}

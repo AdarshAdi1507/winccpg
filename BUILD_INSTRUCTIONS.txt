@@ -1,0 +1,203 @@
+===============================================================================
+     OPC UA to PostgreSQL - STANDALONE EXECUTABLE BUILD INSTRUCTIONS
+===============================================================================
+
+This document explains how to create a completely standalone .exe file that
+runs without any external dependencies (no Python, no packages needed).
+
+===============================================================================
+WHAT'S INCLUDED IN THE EXE
+===============================================================================
+
+The standalone executable bundles:
+  ✓ Complete Python 3.x runtime
+  ✓ All required packages:
+      - asyncua (OPC UA client library)
+      - psycopg2-binary (PostgreSQL database driver)
+      - PySide6 (Qt GUI framework)
+      - qasync (Async Qt integration)
+      - cryptography (Security/TLS support)
+  ✓ All application code:
+      - Main application (main.py)
+      - UI components (ui/*.py)
+      - OPC UA browser and subscription (opcua/*.py)
+      - Database handlers (db.py, db_writer.py)
+      - Fault monitoring (fault_monitor/*.py)
+      - OEE availability, performance, quality, downtime handlers
+  ✓ Configuration files:
+      - oee_availability/oee_config.json
+      - oee_availability/oee_downtime_config.json
+      - oee_availability/oee_performance_config.json
+      - oee_availability/oee_quality_config.json
+  ✓ Table data files (CSV, SQL)
+
+===============================================================================
+STEP 1: BUILD THE EXECUTABLE (On Development Machine)
+===============================================================================
+
+REQUIREMENTS:
+  - Python 3.8 or higher installed
+  - Internet connection (to download packages)
+  - At least 2GB free disk space
+
+BUILD COMMAND:
+  Open a terminal in this directory and run:
+
+    python build_exe.py
+
+  This will automatically:
+    1. Install PyInstaller and all required packages
+    2. Clean previous build artifacts
+    3. Verify all required files exist
+    4. Build the standalone executable
+    5. Verify the build was successful
+
+  The build process takes 5-10 minutes depending on your system.
+
+OUTPUT:
+  The executable will be created at:
+    dist/OPC_UA_PostgreSQL.exe
+
+  File size: approximately 100-150 MB (includes everything)
+
+
+===============================================================================
+STEP 2: DEPLOY TO TARGET MACHINE
+===============================================================================
+
+Simply copy this ONE file to the target machine:
+    dist/OPC_UA_PostgreSQL.exe
+
+NO other files are needed!
+NO Python installation needed!
+NO package installation needed!
+
+
+===============================================================================
+STEP 3: RUN ON TARGET MACHINE
+===============================================================================
+
+REQUIREMENTS ON TARGET MACHINE:
+  ✓ Windows 7/8/10/11 (64-bit)
+  ✓ PostgreSQL server accessible on network
+  ✓ OPC UA server accessible on network
+  ✗ Python NOT required
+  ✗ No other software required
+
+HOW TO RUN:
+  Simply double-click: OPC_UA_PostgreSQL.exe
+
+  The application will:
+    1. Show configuration window (enter connection details)
+    2. Test connections (PostgreSQL + OPC UA)
+    3. Display main window with live OPC UA tags
+    4. Save data continuously to PostgreSQL database
+
+LOGS:
+  Log files are created in a 'logs' folder next to the exe:
+    logs/app.log
+
+
+===============================================================================
+TROUBLESHOOTING
+===============================================================================
+
+ISSUE: EXE doesn't start or closes immediately
+  - Try running from Command Prompt to see error messages:
+      cmd> OPC_UA_PostgreSQL.exe
+  - Check Windows Event Viewer for errors
+  - Make sure .NET Framework is installed (usually already on Windows)
+
+ISSUE: Windows Defender/Antivirus blocks the EXE
+  - The EXE is not signed, so Windows may show a warning
+  - Click "More info" > "Run anyway" on the Windows SmartScreen popup
+  - Add an exception in your antivirus software
+  - Or right-click > Properties > Unblock (on the exe file)
+
+ISSUE: "Missing DLL" error
+  - Install Visual C++ Redistributable 2015-2022 from Microsoft
+  - https://aka.ms/vs/17/release/vc_redist.x64.exe
+
+ISSUE: Cannot connect to PostgreSQL
+  - Verify PostgreSQL is running on the target server
+  - Check firewall allows connections on port 5432
+  - Verify credentials are correct
+
+ISSUE: Cannot connect to OPC UA server
+  - Verify OPC UA server is running
+  - Check firewall allows connections on the OPC UA port
+  - Verify the OPC UA URL is correct
+
+ISSUE: First startup is slow
+  - This is normal - the exe extracts files on first run
+  - Subsequent startups will be faster
+
+
+===============================================================================
+REBUILDING AFTER CODE CHANGES
+===============================================================================
+
+If you modify any Python files:
+  1. Run: python build_exe.py
+  2. The old exe in dist/ will be replaced
+  3. Deploy the new exe to target machines
+
+
+===============================================================================
+ADVANCED: MANUAL BUILD (Optional)
+===============================================================================
+
+If you prefer to build manually without the helper script:
+
+  1. Install PyInstaller:
+       pip install pyinstaller
+
+  2. Run PyInstaller with the spec file:
+       pyinstaller --clean --noconfirm build_exe.spec
+
+  3. The exe will be in: dist/OPC_UA_PostgreSQL.exe
+
+
+===============================================================================
+FILE LISTING
+===============================================================================
+
+BUILD FILES:
+  - build_exe.py          : Automated build script (run this)
+  - build_exe.spec        : PyInstaller configuration file
+  - BUILD_INSTRUCTIONS.txt: This file
+  - requirements.txt      : Python package list
+
+APPLICATION FILES:
+  - main.py               : Main application entry point
+  - config.py             : Default configuration values
+  - db.py                 : Database connection and table creation
+  - db_writer.py          : Async database writer
+  - logger.py             : Logging configuration
+  - resource_path.py      : Helper for bundled resource paths
+
+PACKAGES:
+  - ui/                   : User interface components
+  - opcua/                : OPC UA browser and subscription
+  - fault_monitor/        : Fault monitoring system
+  - oee_availability/     : OEE tracking (availability, performance, quality)
+  - table_data/           : Reference data files (CSV, SQL)
+
+===============================================================================
+  - Check logs/ folder for error messages
+
+If you want to see console output for debugging:
+  - Edit build_exe.spec
+  - Change: console=False to console=True
+  - Rebuild: python build_exe.py
+
+
+NOTES
+-----
+
+✓ No Python installation required on Machine B
+✓ All dependencies included (asyncua, psycopg2, PySide6, qasync)
+✓ EXE size: approximately 150-200 MB (includes Python runtime)
+✓ Works on Windows 10/11 64-bit
+
+===============================================================================

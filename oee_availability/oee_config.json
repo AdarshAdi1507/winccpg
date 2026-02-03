@@ -1,0 +1,450 @@
+{
+    "table_name": "f_krones_oee_availability_wincc",
+    "equipment_master": {
+        "FILLER": {
+            "equipment_id": 1,
+            "equipment_code": "FILLER",
+            "prefix_name": "Filler",
+            "enabled": true
+        },
+        "BLOW_MOULDER": {
+            "equipment_id": 2,
+            "equipment_code": "BLOW_MOULDER",
+            "prefix_name": "Blow-Moulder",
+            "enabled": false
+        },
+        "LABELLER": {
+            "equipment_id": 3,
+            "equipment_code": "LABELLER",
+            "prefix_name": "Labeller",
+            "enabled": false
+        },
+        "VARIOFLASH_H": {
+            "equipment_id": 4,
+            "equipment_code": "VARIOFLASH_H",
+            "prefix_name": "VarioFlash-H",
+            "enabled": false
+        },
+        "PALLETIZER": {
+            "equipment_id": 5,
+            "equipment_code": "PALLETIZER",
+            "prefix_name": "Palletizer",
+            "enabled": false
+        },
+        "PACK_CONVEYOR": {
+            "equipment_id": 6,
+            "equipment_code": "PACK_CONVEYOR",
+            "prefix_name": "Pack-Conveyor",
+            "enabled": false
+        },
+        "NR_PACKER": {
+            "equipment_id": 7,
+            "equipment_code": "NR_PACKER",
+            "prefix_name": "NonReturn-Packer",
+            "enabled": false
+        }
+    },
+    "equipment_mappings": {
+        "FILLER": {
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "planned_production_time": {
+                "type": "hardcoded",
+                "value": ""
+            },
+            "not_scheduled": {
+                "type": "null"
+            },
+            "cleaning_in_place": {
+                "type": "tag",
+                "tag_name": "0",
+                "data_type": "numeric"
+            },
+            "external_cleaning": {
+                "type": "null"
+            },
+            "change_over": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "line_issue": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "external_cause": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "planned_maintenance": {
+                "type": "tag",
+                "tag_name": "0",
+                "data_type": "numeric"
+            },
+            "randd_trials": {
+                "type": "null"
+            },
+            "others": {
+                "type": "tag",
+                "tag_name": "0",
+                "data_type": "numeric"
+            }
+        },
+        "BLOW_MOULDER": {
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "planned_production_time": {
+                "type": "hardcoded",
+                "value": 8
+            },
+            "not_scheduled": {
+                "type": "null"
+            },
+            "cleaning_in_place": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            },
+            "external_cleaning": {
+                "type": "null"
+            },
+            "change_over": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "line_issue": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "external_cause": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "planned_maintenance": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            },
+            "randd_trials": {
+                "type": "null"
+            },
+            "others": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            }
+        },
+        "LABELLER": {
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "planned_production_time": {
+                "type": "hardcoded",
+                "value": 8
+            },
+            "not_scheduled": {
+                "type": "null"
+            },
+            "cleaning_in_place": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            },
+            "external_cleaning": {
+                "type": "null"
+            },
+            "change_over": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "line_issue": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "external_cause": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "planned_maintenance": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            },
+            "randd_trials": {
+                "type": "null"
+            },
+            "others": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            }
+        },
+        "VARIOFLASH_H": {
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "planned_production_time": {
+                "type": "hardcoded",
+                "value": 8
+            },
+            "not_scheduled": {
+                "type": "null"
+            },
+            "cleaning_in_place": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            },
+            "external_cleaning": {
+                "type": "null"
+            },
+            "change_over": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "line_issue": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "external_cause": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "planned_maintenance": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            },
+            "randd_trials": {
+                "type": "null"
+            },
+            "others": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            }
+        },
+        "PALLETIZER": {
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "planned_production_time": {
+                "type": "hardcoded",
+                "value": 8
+            },
+            "not_scheduled": {
+                "type": "null"
+            },
+            "cleaning_in_place": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            },
+            "external_cleaning": {
+                "type": "null"
+            },
+            "change_over": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "line_issue": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "external_cause": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "planned_maintenance": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            },
+            "randd_trials": {
+                "type": "null"
+            },
+            "others": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            }
+        },
+        "PACK_CONVEYOR": {
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "planned_production_time": {
+                "type": "hardcoded",
+                "value": 8
+            },
+            "not_scheduled": {
+                "type": "null"
+            },
+            "cleaning_in_place": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            },
+            "external_cleaning": {
+                "type": "null"
+            },
+            "change_over": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "line_issue": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "external_cause": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "planned_maintenance": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            },
+            "randd_trials": {
+                "type": "null"
+            },
+            "others": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            }
+        },
+        "NR_PACKER": {
+            "line_id": {
+                "type": "hardcoded",
+                "value": 1
+            },
+            "equipment_id": {
+                "type": "from_config",
+                "source": "equipment_master"
+            },
+            "batch_start": {
+                "type": "current_timestamp"
+            },
+            "batch_end": {
+                "type": "current_timestamp"
+            },
+            "planned_production_time": {
+                "type": "hardcoded",
+                "value": 8
+            },
+            "not_scheduled": {
+                "type": "null"
+            },
+            "cleaning_in_place": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            },
+            "external_cleaning": {
+                "type": "null"
+            },
+            "change_over": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "line_issue": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "external_cause": {
+                "type": "hardcoded",
+                "value": 0
+            },
+            "planned_maintenance": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            },
+            "randd_trials": {
+                "type": "null"
+            },
+            "others": {
+                "type": "tag",
+                "tag_name": "",
+                "data_type": "numeric"
+            }
+        }
+    },
+    "subscribed_tags": {
+        "FILLER": [],
+        "BLOW_MOULDER": [],
+        "LABELLER": [],
+        "VARIOFLASH_H": [],
+        "PALLETIZER": [],
+        "PACK_CONVEYOR": [],
+        "NR_PACKER": []
+    }
+}

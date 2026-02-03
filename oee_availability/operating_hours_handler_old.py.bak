@@ -1,0 +1,252 @@
+"""
+Operating Hours Tracking Handler
+
+Tracks machine operating hours by monitoring state codes:
+- Enters Operating state (128) → start timer
+- Exits Operating state (128) → calculate duration → INSERT to DB
+
+Monitors 3 machines:
+- Filler: MBPCL_KRONES_FL_WS_Cur_State_UDIntValue
+- Blow Moulder: MBPCL_KRONES_BM_WS_Cur_State_UDIntValue  
+- Labeller: MBPCL_KRONES_LB_WS_Cur_State_UDIntValue
+"""
+from datetime import datetime
+from PySide6.QtCore import QObject, Signal
+from asyncua.common.subscription import SubHandler as BaseSubHandler
+import asyncio
+from logger import get_logger
+
+log = get_logger("OPERATING_HOURS")
+
+# State code for Operating
+STATE_OPERATING = 128
+
+# Equipment mapping
+EQUIPMENT_MAP = {
+    "MBPCL_KRONES_FL_WS_Cur_State_UDIntValue": {
+        "name": "FILLER",
+        "equipment_id": 1,
+        "line_id": 1
+    },
+    "MBPCL_KRONES_BM_WS_Cur_State_UDIntValue": {
+        "name": "BLOW_MOULDER", 
+        "equipment_id": 2,
+        "line_id": 1
+    },
+    "MBPCL_KRONES_LB_WS_Cur_State_UDIntValue": {
+        "name": "LABELLER",
+        "equipment_id": 3,
+        "line_id": 1
+    }
+}
+
+
+class OperatingHoursHandler(QObject):
+    """Handles operating hours tracking for machines"""
+    
+    # Signal: equipment_name, operating_minutes, availability_id
+    operating_hours_recorded = Signal(str, float, int)
+    
+    # Signal: equipment_name, error_message
+    error_occurred = Signal(str, str)
+    
+    def __init__(self, db_config, table_name="f_krones_oee_availability_wincc"):
+        super().__init__()
+        self.db_config = db_config
+        self.table_name = table_name
+        
+        # Track operating state for each equipment
+        # {tag_name: {"current_state": int, "operating_start": datetime}}
+        self.equipment_states = {}
+        
+        # Initialize tracking for all equipment
+        for tag_name in EQUIPMENT_MAP.keys():
+            self.equipment_states[tag_name] = {
+                "current_state": None,
+                "operating_start": None,
+                "initialized": False
+            }
+        
+        log.info("Operating Hours Handler initialized")
+        log.info(f"Monitoring {len(EQUIPMENT_MAP)} equipment tags")
+        log.info(f"Target table: {self.table_name}")
+    
+    def get_monitored_tags(self):
+        """Get list of tags to subscribe"""
+        return list(EQUIPMENT_MAP.keys())
+    
+    async def handle_state_change(self, tag_name, new_state, timestamp=None):
+        """
+        Handle state change for equipment.
+        
+        Args:
+            tag_name: Tag name (e.g., MBPCL_KRONES_FL_WS_Cur_State_UDIntValue)
+            new_state: New state code
+            timestamp: Timestamp of change
+        """
+        if timestamp is None:
+            timestamp = datetime.now()
+        
+        # Validate tag
+        if tag_name not in EQUIPMENT_MAP:
+            log.warning(f"Unknown tag: {tag_name}")
+            return
+        
+        equipment_info = EQUIPMENT_MAP[tag_name]
+        equipment_name = equipment_info["name"]
+        
+        # Convert state to int
+        try:
+            new_state = int(new_state)
+        except (ValueError, TypeError):
+            log.error(f"Invalid state value for {equipment_name}: {new_state}")
+            return
+        
+        state_info = self.equipment_states[tag_name]
+        old_state = state_info["current_state"]
+        
+        # First time initialization
+        if not state_info["initialized"]:
+            log.info(f"[INIT] {equipment_name} initial state: {new_state}")
+            state_info["current_state"] = new_state
+            state_info["initialized"] = True
+            
+            # If starting in Operating state, start tracking
+            if new_state == STATE_OPERATING:
+                state_info["operating_start"] = timestamp
+                log.info(f"[START] {equipment_name} started Operating at {timestamp}")
+            
+            return
+        
+        # No change
+        if new_state == old_state:
+            return
+        
+        # State changed
+        log.info(f"[STATE CHANGE] {equipment_name}: {old_state} → {new_state}")
+        
+        # Check if EXITING Operating state
+        if old_state == STATE_OPERATING and new_state != STATE_OPERATING:
+            # Machine stopped operating - calculate duration
+            operating_start = state_info["operating_start"]
+            
+            if operating_start is not None:
+                duration_seconds = (timestamp - operating_start).total_seconds()
+                duration_minutes = duration_seconds / 60.0
+                
+                log.info(f"[OPERATING END] {equipment_name} operated for {duration_minutes:.2f} minutes")
+                
+                # Insert to database
+                await self._insert_operating_hours(
+                    equipment_info["line_id"],
+                    equipment_info["equipment_id"],
+                    equipment_name,
+                    operating_start,
+                    timestamp,
+                    duration_minutes
+                )
+                
+                # Clear operating start
+                state_info["operating_start"] = None
+            else:
+                log.warning(f"{equipment_name} exited Operating state but no start time recorded")
+        
+        # Check if ENTERING Operating state
+        if new_state == STATE_OPERATING and old_state != STATE_OPERATING:
+            # Machine started operating - start tracking
+            state_info["operating_start"] = timestamp
+            log.info(f"[OPERATING START] {equipment_name} started Operating at {timestamp}")
+        
+        # Update current state
+        state_info["current_state"] = new_state
+    
+    async def _insert_operating_hours(self, line_id, equipment_id, equipment_name, 
+                                     start_time, end_time, duration_minutes):
+        """
+        Insert operating hours record to database.
+        
+        Args:
+            line_id: Line ID
+            equipment_id: Equipment ID
+            equipment_name: Equipment name (for logging)
+            start_time: Operating start timestamp
+            end_time: Operating end timestamp  
+            duration_minutes: Duration in minutes (decimal)
+        """
+        from oee_availability.oee_db import insert_oee_availability_record
+        
+        log.info(f"[DB INSERT] {equipment_name} operating hours: {duration_minutes:.2f} minutes")
+        log.info(f"  Start: {start_time}, End: {end_time}")
+        
+        try:
+            # Build record with operating hours
+            record_data = {
+                'line_id': line_id,
+                'equipment_id': equipment_id,
+                'batch_start': start_time,
+                'batch_end': end_time,
+                'operating_hours_production': round(duration_minutes, 2)
+            }
+            
+            # Insert to database
+            success, availability_id = await insert_oee_availability_record(
+                self.db_config,
+                self.table_name,
+                record_data
+            )
+            
+            if success:
+                log.info(f"Operating hours recorded: {equipment_name}, "
+                        f"{duration_minutes:.2f} min, availability_id={availability_id}")
+                self.operating_hours_recorded.emit(equipment_name, duration_minutes, availability_id)
+            else:
+                log.error(f"Failed to insert operating hours for {equipment_name}")
+                self.error_occurred.emit(equipment_name, "Database insert failed")
+                
+        except Exception as e:
+            log.exception(f"Error inserting operating hours for {equipment_name}: {e}")
+            self.error_occurred.emit(equipment_name, str(e))
+    
+    def get_current_status(self):
+        """Get current status for all equipment"""
+        status = {}
+        for tag_name, state_info in self.equipment_states.items():
+            equipment_name = EQUIPMENT_MAP[tag_name]["name"]
+            status[equipment_name] = {
+                "current_state": state_info["current_state"],
+                "is_operating": state_info["current_state"] == STATE_OPERATING,
+                "operating_start": state_info["operating_start"],
+                "initialized": state_info["initialized"]
+            }
+        return status
+
+
+class OperatingHoursSubHandler(BaseSubHandler):
+    """OPC UA subscription handler for operating hours tracking"""
+    
+    def __init__(self, handler, node_tag_map):
+        """
+        Initialize subscription handler.
+        
+        Args:
+            handler: OperatingHoursHandler instance
+            node_tag_map: Dict mapping node_id to tag_name
+        """
+        self.handler = handler
+        self.node_tag_map = node_tag_map
+        log.info(f"Operating Hours subscription handler initialized with {len(node_tag_map)} tags")
+    
+    async def datachange_notification(self, node, val, data):
+        """Called when subscribed tag value changes"""
+        try:
+            node_id = node.nodeid.to_string()
+            tag_name = self.node_tag_map.get(node_id, "UNKNOWN")
+            timestamp = data.monitored_item.Value.SourceTimestamp or datetime.now()
+            
+            log.debug(f"Operating hours data change: {tag_name} = {val}")
+            
+            # Forward to handler
+            await self.handler.handle_state_change(tag_name, val, timestamp)
+            
+        except Exception as e:
+            log.exception(f"Error in operating hours subscription callback: {e}")

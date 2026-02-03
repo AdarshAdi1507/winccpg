@@ -1,0 +1,484 @@
+"""
+OEE Performance Handler - 5-Minute Interval with Individual Machine Monitoring
+
+Monitors ALL 5 machines individually:
+- Tracks state, speed, and bottle count for each machine
+- Every 5 minutes: Insert records ONLY for machines in state 128
+- Calculates bottle delta and operating hours per machine
+- On state exit: Insert final partial interval record
+
+Equipment: Filler, Blow Moulder, Labeller, VarioFlash-H, Palletizer
+"""
+import asyncio
+from decimal import Decimal
+from datetime import datetime
+from PySide6.QtCore import QObject, Signal
+from asyncua.common.subscription import SubHandler as BaseSubHandler
+from logger import get_logger
+from oee_availability.oee_performance_db import insert_oee_performance_record
+
+log = get_logger("OEE_PERF_HANDLER")
+
+# State code for Operating
+STATE_OPERATING = 128
+
+# Tracking interval (5 minutes in seconds)
+TRACKING_INTERVAL = 5 * 60  # 300 seconds
+
+# Equipment configuration with all tags
+EQUIPMENT_CONFIG = {
+    "FILLER": {
+        "equipment_id": 1,
+        "line_id": 1,
+        "state_tag": "MBPCL_KRONES_FL_WS_Cur_State_UDIntValue",
+        "speed_tag": "MBPCL_KRONES_FL_WS_Cur_Mach_Spd",
+        "bottle_tag": "MBPCL_KRONES_FL_WS_Tot_Bottles"
+    },
+    "BLOW_MOULDER": {
+        "equipment_id": 2,
+        "line_id": 1,
+        "state_tag": "MBPCL_KRONES_BM_WS_Cur_State_UDIntValue",
+        "speed_tag": "MBPCL_KRONES_BM_WS_Cur_Mach_Spd",
+        "bottle_tag": "MBPCL_KRONES_BM_WS_Tot_Bottles"
+    },
+    "LABELLER": {
+        "equipment_id": 3,
+        "line_id": 1,
+        "state_tag": "MBPCL_KRONES_LB_WS_Cur_State_UDIntValue",
+        "speed_tag": "MBPCL_KRONES_LB_WS_Cur_Mach_Spd",
+        "bottle_tag": "MBPCL_KRONES_LB_WS_Tot_Bottles"
+    },
+    "VARIOFLASH_H": {
+        "equipment_id": 4,
+        "line_id": 1,
+        "state_tag": "MBPCL_KRONES_PK_WS_Cur_State_UDIntValue_000",
+        "speed_tag": "MBPCL_KRONES_PK_WS_Cur_Mach_Spd_000",
+        "bottle_tag": "MBPCL_KRONES_PK_WS_Tot_Bottles_000"
+    },
+    "PALLETIZER": {
+        "equipment_id": 5,
+        "line_id": 1,
+        "state_tag": "MBPCL_KRONES_PT_WS_Cur_State_UDIntValue_000",
+        "speed_tag": "MBPCL_KRONES_PT_WS_Cur_Mach_Spd_000",
+        "bottle_tag": "MBPCL_KRONES_PT_WS_Tot_Bottles_000"
+    }
+}
+
+
+class OEEPerformanceHandler(QObject):
+    """
+    Handles OEE performance tracking with 5-minute intervals.
+    
+    Monitors each machine individually:
+    - Tracks state, speed, bottles for each equipment
+    - Inserts records every 5 minutes ONLY for machines in state 128
+    - Calculates bottle delta and operating hours per machine
+    - On state exit, inserts final partial interval record
+    """
+    
+    # Signal: equipment_name, bottle_delta, machine_speed, operating_minutes, performance_id
+    record_inserted = Signal(str, int, float, float, int)
+    
+    # Signal: equipment_name, error_message
+    insert_failed = Signal(str, str)
+    
+    def __init__(self, db_config, config_file_path=None, oee_queue=None):
+        """
+        Initialize the OEE Performance Handler.
+        
+        Args:
+            db_config: Database configuration dict
+            config_file_path: Not used, kept for compatibility
+            oee_queue: Queue for batch writing OEE records (optional)
+        """
+        super().__init__()
+        self.db_config = db_config
+        self.oee_queue = oee_queue
+        self.table_name = "f_krones_oee_performance"
+        
+        # Track data for each equipment
+        # {equipment_name: {
+        #     "current_state": int,
+        #     "operating_start": datetime,
+        #     "last_bottle_count": int,
+        #     "current_speed": float,
+        #     "last_tracking_time": datetime,
+        #     "baseline_bottles": int,
+        #     "tracking_task": asyncio.Task,
+        #     "initialized": bool
+        # }}
+        self.equipment_data = {}
+        
+        # Initialize all equipment
+        for eq_name, eq_config in EQUIPMENT_CONFIG.items():
+            self.equipment_data[eq_name] = {
+                "current_state": None,
+                "operating_start": None,
+                "last_bottle_count": None,
+                "current_speed": None,
+                "last_tracking_time": None,
+                "baseline_bottles": None,
+                "tracking_task": None,
+                "initialized": False,
+                "equipment_id": eq_config["equipment_id"],
+                "line_id": eq_config["line_id"]
+            }
+        
+        # Build reverse tag mapping: tag_name -> (equipment_name, tag_type)
+        self.tag_to_equipment = self._build_tag_mapping()
+        
+        # Statistics
+        self.insert_count = 0
+        self.error_count = 0
+        
+        log.info("OEE Performance Handler initialized (5-minute interval, individual machine monitoring)")
+        log.info(f"Target table: {self.table_name}")
+        log.info(f"Tracking interval: {TRACKING_INTERVAL / 60} minutes")
+        log.info(f"Monitoring {len(EQUIPMENT_CONFIG)} equipment individually")
+    
+    def _build_tag_mapping(self):
+        """Build reverse mapping from tag names to equipment"""
+        tag_map = {}
+        for eq_name, eq_config in EQUIPMENT_CONFIG.items():
+            tag_map[eq_config["state_tag"]] = (eq_name, "state")
+            tag_map[eq_config["speed_tag"]] = (eq_name, "speed")
+            tag_map[eq_config["bottle_tag"]] = (eq_name, "bottle")
+        return tag_map
+    
+    def get_all_monitored_tags(self):
+        """Get list of all tags to subscribe"""
+        tags = []
+        for eq_config in EQUIPMENT_CONFIG.values():
+            tags.append(eq_config["state_tag"])
+            tags.append(eq_config["speed_tag"])
+            tags.append(eq_config["bottle_tag"])
+        return tags
+    
+    async def handle_tag_data_change(self, tag_name, value, timestamp=None):
+        """
+        Handle tag value change.
+        
+        Args:
+            tag_name: Tag name
+            value: New value
+            timestamp: Timestamp of change
+        """
+        if timestamp is None:
+            timestamp = datetime.now()
+        
+        # Look up equipment and tag type
+        mapping = self.tag_to_equipment.get(tag_name)
+        if not mapping:
+            return
+        
+        equipment_name, tag_type = mapping
+        
+        if tag_type == "state":
+            await self._handle_state_change(equipment_name, value, timestamp)
+        elif tag_type == "bottle":
+            self._handle_bottle_change(equipment_name, value)
+        elif tag_type == "speed":
+            self._handle_speed_change(equipment_name, value)
+    
+    async def _handle_state_change(self, equipment_name, new_state, timestamp):
+        """Handle state change for equipment"""
+        try:
+            new_state = int(new_state)
+        except (ValueError, TypeError):
+            log.error(f"Invalid state value for {equipment_name}: {new_state}")
+            return
+        
+        data = self.equipment_data[equipment_name]
+        old_state = data["current_state"]
+        
+        # First time initialization
+        if not data["initialized"]:
+            data["current_state"] = new_state
+            data["initialized"] = True
+            log.info(f"[INIT] {equipment_name} initialized with state {new_state}")
+            
+            # If starting in Operating, begin tracking
+            if new_state == STATE_OPERATING:
+                await self._start_operating_tracking(equipment_name, timestamp)
+            return
+        
+        # No change
+        if new_state == old_state:
+            return
+        
+        # State changed
+        log.info(f"[STATE] {equipment_name}: {old_state} → {new_state}")
+        data["current_state"] = new_state
+        
+        # Entering Operating state
+        if new_state == STATE_OPERATING and old_state != STATE_OPERATING:
+            await self._start_operating_tracking(equipment_name, timestamp)
+        
+        # Exiting Operating state
+        elif old_state == STATE_OPERATING and new_state != STATE_OPERATING:
+            await self._stop_operating_tracking(equipment_name, timestamp)
+    
+    def _handle_bottle_change(self, equipment_name, value):
+        """Handle bottle count change"""
+        try:
+            value = int(value)
+        except (ValueError, TypeError):
+            log.error(f"Invalid bottle value for {equipment_name}: {value}")
+            return
+        
+        data = self.equipment_data[equipment_name]
+        data["last_bottle_count"] = value
+    
+    def _handle_speed_change(self, equipment_name, value):
+        """Handle machine speed change"""
+        try:
+            value = float(value)
+        except (ValueError, TypeError):
+            log.error(f"Invalid speed value for {equipment_name}: {value}")
+            return
+        
+        data = self.equipment_data[equipment_name]
+        data["current_speed"] = value
+    
+    async def _start_operating_tracking(self, equipment_name, timestamp):
+        """Start tracking when equipment enters state 128"""
+        data = self.equipment_data[equipment_name]
+        
+        log.info(f"[START OPERATING] {equipment_name} entered state 128 at {timestamp.strftime('%H:%M:%S')}")
+        
+        # Cancel existing task if any
+        if data["tracking_task"] and not data["tracking_task"].done():
+            data["tracking_task"].cancel()
+            try:
+                await data["tracking_task"]
+            except asyncio.CancelledError:
+                pass
+        
+        # Reset tracking variables
+        data["operating_start"] = timestamp
+        data["last_tracking_time"] = timestamp
+        
+        # Set baseline bottles
+        if data["last_bottle_count"] is not None:
+            data["baseline_bottles"] = data["last_bottle_count"]
+            log.info(f"  Baseline bottles: {data['baseline_bottles']}")
+        
+        # Start periodic tracking task
+        data["tracking_task"] = asyncio.create_task(
+            self._periodic_tracking_loop(equipment_name)
+        )
+    
+    async def _stop_operating_tracking(self, equipment_name, timestamp):
+        """Stop tracking when equipment exits state 128"""
+        data = self.equipment_data[equipment_name]
+        
+        log.info(f"[STOP OPERATING] {equipment_name} exited state 128 at {timestamp.strftime('%H:%M:%S')}")
+        
+        # Cancel tracking task
+        if data["tracking_task"] and not data["tracking_task"].done():
+            data["tracking_task"].cancel()
+            try:
+                await data["tracking_task"]
+            except asyncio.CancelledError:
+                pass
+        
+        # Insert final partial interval record
+        if data["operating_start"] is not None and data["last_tracking_time"] is not None:
+            await self._insert_performance_record(equipment_name, timestamp, is_final=True)
+        
+        # Reset tracking
+        data["operating_start"] = None
+        data["last_tracking_time"] = None
+        data["baseline_bottles"] = None
+    
+    async def _periodic_tracking_loop(self, equipment_name):
+        """Periodic loop to insert performance records every 5 minutes"""
+        try:
+            while True:
+                await asyncio.sleep(TRACKING_INTERVAL)
+                
+                # Insert record
+                current_time = datetime.now()
+                await self._insert_performance_record(equipment_name, current_time, is_final=False)
+        
+        except asyncio.CancelledError:
+            log.debug(f"Tracking loop cancelled for {equipment_name}")
+            raise
+        except Exception as e:
+            log.exception(f"Error in tracking loop for {equipment_name}: {e}")
+    
+    async def _insert_performance_record(self, equipment_name, current_time, is_final=False):
+        """
+        Insert performance record for equipment.
+        
+        Args:
+            equipment_name: Equipment name
+            current_time: Current timestamp
+            is_final: True if this is the final partial interval on state exit
+        """
+        data = self.equipment_data[equipment_name]
+        
+        # Check if we have required data
+        if data["last_bottle_count"] is None or data["current_speed"] is None:
+            log.warning(f"[SKIP] {equipment_name} missing data: bottles={data['last_bottle_count']}, speed={data['current_speed']}")
+            return
+        
+        if data["last_tracking_time"] is None or data["baseline_bottles"] is None:
+            log.warning(f"[SKIP] {equipment_name} missing baseline or tracking time")
+            return
+        
+        # Calculate time elapsed since last tracking
+        time_delta = (current_time - data["last_tracking_time"]).total_seconds()
+        operating_minutes = round(time_delta / 60.0, 2)
+        
+        # Calculate bottle delta
+        current_bottles = data["last_bottle_count"]
+        bottle_delta = current_bottles - data["baseline_bottles"]
+        
+        if bottle_delta < 0:
+            log.warning(f"[RESET] {equipment_name} bottle count decreased: {data['baseline_bottles']} → {current_bottles}")
+            bottle_delta = 0
+        
+        # Get machine speed
+        machine_speed = data["current_speed"]
+        
+        log_type = "FINAL" if is_final else "INTERVAL"
+        log.info(f"[{log_type}] {equipment_name}: bottles_delta={bottle_delta}, speed={machine_speed:.2f}, operating_mins={operating_minutes:.2f}")
+        
+        # Build record data
+        record_data = {
+            'equipment_id': data["equipment_id"],
+            'line_id': data["line_id"],
+            'batch_start': data["last_tracking_time"],
+            'batch_end': current_time,
+            'machine_rated_speed': Decimal(str(machine_speed)),
+            'good_units_output': bottle_delta,
+            'operating_hours_production': operating_minutes,
+            'planned_production_time': None,
+            'not_scheduled': None,
+            'cleaning_in_place': None,
+            'external_cleaning': None,
+            'change_over': None,
+            'line_issue': None,
+            'external_cause': None,
+            'planned_maintenance': None,
+            'randd_trials': None,
+            'others': None
+        }
+        
+        # Update tracking variables for next interval
+        data["last_tracking_time"] = current_time
+        data["baseline_bottles"] = current_bottles
+        
+        # Insert via batch writer or directly
+        if self.oee_queue:
+            # Use batch writer
+            queue_item = {
+                'table_name': self.table_name,
+                'data': record_data,
+                'callback': {
+                    'equipment_code': equipment_name,
+                    'bottle_delta': bottle_delta,
+                    'machine_speed': machine_speed,
+                    'operating_minutes': operating_minutes,
+                    'record_inserted_signal': self.record_inserted
+                }
+            }
+            self.oee_queue.put(('performance', queue_item))
+            self.insert_count += 1
+            log.info(f"[QUEUE] {equipment_name} performance record queued for batch insert")
+        else:
+            # Direct insert
+            try:
+                success, performance_id = await insert_oee_performance_record(
+                    self.db_config,
+                    self.table_name,
+                    record_data
+                )
+                
+                if success:
+                    self.insert_count += 1
+                    self.record_inserted.emit(equipment_name, bottle_delta, machine_speed, operating_minutes, performance_id)
+                    log.info(f"[DB_INSERT] {equipment_name} performance record inserted: ID={performance_id}")
+                else:
+                    self.error_count += 1
+                    error_msg = "Database insert failed"
+                    self.insert_failed.emit(equipment_name, error_msg)
+                    log.error(f"[DB_ERROR] {equipment_name} {error_msg}")
+            except Exception as e:
+                self.error_count += 1
+                error_msg = str(e)
+                self.insert_failed.emit(equipment_name, error_msg)
+                log.exception(f"[DB_ERROR] {equipment_name} exception: {e}")
+    
+    def get_statistics(self):
+        """Get handler statistics"""
+        return {
+            'insert_count': self.insert_count,
+            'error_count': self.error_count,
+            'equipment_count': len(self.equipment_data),
+            'equipment_states': {
+                eq_name: {
+                    'state': data['current_state'],
+                    'operating': data['operating_start'] is not None
+                }
+                for eq_name, data in self.equipment_data.items()
+            }
+        }
+
+
+class OEEPerformanceSubHandler(BaseSubHandler):
+    """
+    Subscription handler for OEE Performance tags.
+    
+    Forwards tag changes to the main performance handler.
+    """
+    
+    def __init__(self, performance_handler):
+        """
+        Initialize the subscription handler.
+        
+        Args:
+            performance_handler: OEEPerformanceHandler instance
+        """
+        super().__init__()
+        self.performance_handler = performance_handler
+        log.info("OEEPerformanceSubHandler initialized")
+    
+    def datachange_notification(self, node, val, data):
+        """
+        Handle data change notification from OPC UA subscription.
+        
+        Args:
+            node: Node that changed
+            val: New value
+            data: Data value object with timestamp
+        """
+        try:
+            # Get node ID and tag name
+            node_id = node.nodeid.to_string()
+            
+            # Extract tag name from node_id
+            tag_name = None
+            try:
+                browse_name = node.read_browse_name()
+                tag_name = browse_name.Name
+            except:
+                # Fallback: extract from node_id
+                if 'ns=' in node_id and ';s=' in node_id:
+                    tag_name = node_id.split(';s=')[1]
+            
+            if tag_name is None:
+                log.warning(f"Could not determine tag name for node {node_id}")
+                return
+            
+            # Get timestamp
+            timestamp = data.monitored_item.Value.SourceTimestamp or data.monitored_item.Value.ServerTimestamp or datetime.now()
+            
+            # Forward to handler
+            asyncio.create_task(
+                self.performance_handler.handle_tag_data_change(tag_name, val, timestamp)
+            )
+        
+        except Exception as e:
+            log.exception(f"Error in datachange_notification: {e}")
