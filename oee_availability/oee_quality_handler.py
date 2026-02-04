@@ -1,10 +1,10 @@
-"""
-OEE Quality Handler - 5-Minute Interval, Filler-Based
+"""OEE Quality Handler - 5-Minute Interval, Always Insert
 
 Logic:
-- Monitor Filler state ONLY to determine if machines are operating
-- Track bottles for ALL 5 equipment
-- Every 5 minutes: If Filler is in state 128, insert for ALL equipment
+- Monitor Filler state to track operating status
+- Track bottles for ALL 5 equipment continuously
+- Every 5 minutes: ALWAYS insert for ALL equipment (regardless of Filler state)
+- Captures whatever bottle values occurred in the 5-minute period
 - Timer starts immediately when monitoring starts
 - Only populates good_units_output column (bottle delta)
 
@@ -63,9 +63,10 @@ class OEEQualityHandler(QObject):
     Handles OEE quality tracking with 5-minute intervals.
     
     Logic:
-    - Monitor ONLY Filler state to determine if operating
-    - Track bottles for all equipment
-    - Every 5 minutes: If Filler in state 128, insert for ALL equipment
+    - Monitor Filler state for status tracking
+    - Track bottles for all equipment continuously
+    - Every 5 minutes: ALWAYS insert for ALL equipment (regardless of Filler state)
+    - Captures actual bottle values from the 5-minute period
     - Timer starts immediately when monitoring starts
     - Only populates good_units_output (bottle delta)
     """
@@ -185,20 +186,15 @@ class OEEQualityHandler(QObject):
                 self.equipment_data[equipment_name]["bottles"] = 0
     
     async def _periodic_tracking_loop(self):
-        """Periodic loop - insert records every 5 minutes"""
+        """Periodic loop - insert records every 5 minutes (always insert, regardless of Filler state)"""
         try:
             while True:
                 await asyncio.sleep(TRACKING_INTERVAL)
                 current_time = datetime.now()
                 
-                # Check if Filler is in state 128
-                if self.filler_state == STATE_OPERATING:
-                    log.info(f"[5-MIN] Filler in state 128 - inserting for ALL equipment")
-                    await self._insert_for_all_equipment(current_time)
-                else:
-                    log.info(f"[5-MIN] Filler NOT in state 128 (state={self.filler_state}) - skipping insert")
-                    # Still update baseline for next interval
-                    self._update_baselines()
+                # Always insert for all equipment, regardless of Filler state
+                log.info(f"[5-MIN] Inserting for ALL equipment (Filler state={self.filler_state})")
+                await self._insert_for_all_equipment(current_time)
                 
                 self.last_tracking_time = current_time
         
@@ -305,4 +301,4 @@ class OEEQualitySubHandler(BaseSubHandler):
             
             await self.quality_handler.handle_tag_data_change(tag_name, val, timestamp)
         except Exception as e:
-            log.exception(f"Error in datachange_notification: {e}")
+            log.exception(f"Error in datachange_notification : {e}")

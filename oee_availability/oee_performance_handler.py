@@ -1,10 +1,10 @@
-"""
-OEE Performance Handler - 5-Minute Interval, Filler-Based
+"""OEE Performance Handler - 5-Minute Interval, Always Insert
 
 Logic:
-- Monitor Filler state ONLY to determine if machines are operating
-- Track speed and bottles for ALL 5 equipment
-- Every 5 minutes: If Filler is in state 128, insert for ALL equipment
+- Monitor Filler state to track operating status
+- Track speed and bottles for ALL 5 equipment continuously
+- Every 5 minutes: ALWAYS insert for ALL equipment (regardless of Filler state)
+- Captures whatever values occurred in the 5-minute period
 - Timer starts immediately when monitoring starts
 
 Equipment: Filler, Blow Moulder, Labeller, VarioFlash-H, Palletizer
@@ -68,9 +68,10 @@ class OEEPerformanceHandler(QObject):
     Handles OEE performance tracking with 5-minute intervals.
     
     Logic:
-    - Monitor ONLY Filler state to determine if operating
-    - Track speed and bottles for all equipment
-    - Every 5 minutes: If Filler in state 128, insert for ALL equipment
+    - Monitor Filler state for status tracking
+    - Track speed and bottles for all equipment continuously
+    - Every 5 minutes: ALWAYS insert for ALL equipment (regardless of Filler state)
+    - Captures actual values from the 5-minute period
     - Timer starts immediately when monitoring starts
     """
     
@@ -199,20 +200,15 @@ class OEEPerformanceHandler(QObject):
                 self.equipment_data[equipment_name]["bottles"] = 0
     
     async def _periodic_tracking_loop(self):
-        """Periodic loop - insert records every 5 minutes"""
+        """Periodic loop - insert records every 5 minutes (always insert, regardless of Filler state)"""
         try:
             while True:
                 await asyncio.sleep(TRACKING_INTERVAL)
                 current_time = datetime.now()
                 
-                # Check if Filler is in state 128
-                if self.filler_state == STATE_OPERATING:
-                    log.info(f"[5-MIN] Filler in state 128 - inserting for ALL equipment")
-                    await self._insert_for_all_equipment(current_time)
-                else:
-                    log.info(f"[5-MIN] Filler NOT in state 128 (state={self.filler_state}) - skipping insert")
-                    # Still update baseline for next interval
-                    self._update_baselines()
+                # Always insert for all equipment, regardless of Filler state
+                log.info(f"[5-MIN] Inserting for ALL equipment (Filler state={self.filler_state})")
+                await self._insert_for_all_equipment(current_time)
                 
                 self.last_tracking_time = current_time
         

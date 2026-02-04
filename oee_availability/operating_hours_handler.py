@@ -1,13 +1,13 @@
-"""
-Operating Hours Tracking Handler - 5-Minute Interval, Filler-Based
+"""Operating Hours Tracking Handler - 5-Minute Interval, Always Insert
 
 Logic:
 - Timer starts immediately when monitoring starts
-- Every 5 minutes: Check if Filler is in state 128
-- If YES: Insert availability records for ALL equipment
-- If NO: Skip insert (but timer keeps running)
+- Every 5 minutes: ALWAYS insert availability records for ALL equipment
+- If Filler is in state 128: operating_hours_production = 5 minutes
+- If Filler is NOT in state 128: operating_hours_production = 0 minutes
+- Records are inserted regardless of Filler state to capture all time periods
 
-Logic: If Filler is working, all machines are considered working.
+Logic: Track actual operating time based on Filler state.
 """
 from datetime import datetime
 from PySide6.QtCore import QObject, Signal
@@ -112,18 +112,16 @@ class OperatingHoursHandler(QObject):
             log.debug(f"[STATE] Filler state updated: {old_state} → {new_state}")
     
     async def _periodic_tracking_loop(self):
-        """Periodic loop to check Filler state and insert records every 5 minutes"""
+        """Periodic loop to insert records every 5 minutes (always insert, regardless of Filler state)"""
         try:
             while True:
                 await asyncio.sleep(TRACKING_INTERVAL)
                 current_time = datetime.now()
                 
-                # Check if Filler is in state 128
-                if self.filler_state == STATE_OPERATING:
-                    log.info(f"[5-MIN] Filler in state 128 - inserting for ALL equipment")
-                    await self._insert_for_all_equipment(current_time)
-                else:
-                    log.info(f"[5-MIN] Filler NOT in state 128 (state={self.filler_state}) - skipping insert")
+                # Always insert, but with different operating_hours based on Filler state
+                is_operating = (self.filler_state == STATE_OPERATING)
+                log.info(f"[5-MIN] Inserting for ALL equipment (Filler state={self.filler_state}, operating={is_operating})")
+                await self._insert_for_all_equipment(current_time, is_operating)
                 
                 self.last_tracking_time = current_time
         
@@ -133,22 +131,26 @@ class OperatingHoursHandler(QObject):
         except Exception as e:
             log.exception(f"Error in tracking loop: {e}")
     
-    async def _insert_for_all_equipment(self, current_time):
+    async def _insert_for_all_equipment(self, current_time, is_operating):
         """
         Insert operating hours records for ALL equipment.
         
         Args:
             current_time: Current timestamp
+            is_operating: True if Filler is in state 128, False otherwise
         """
         if self.last_tracking_time is None:
             log.warning("No last tracking time, skipping insert")
             return
         
-        # Calculate operating minutes (always 5 minutes when Filler is in state 128)
+        # Calculate time delta
         time_delta = (current_time - self.last_tracking_time).total_seconds()
-        operating_minutes = round(time_delta / 60.0, 2)
+        interval_minutes = round(time_delta / 60.0, 2)
         
-        log.info(f"[INSERT] Operating time: {operating_minutes:.2f} minutes for {len(ALL_EQUIPMENT)} equipment")
+        # Set operating_hours_production: full interval if operating, 0 if not
+        operating_minutes = interval_minutes if is_operating else 0.0
+        
+        log.info(f"[INSERT] Interval: {interval_minutes:.2f} min, Operating time: {operating_minutes:.2f} min for {len(ALL_EQUIPMENT)} equipment")
         
         # Import here to avoid circular dependency
         from oee_availability.oee_db import insert_oee_availability_record
