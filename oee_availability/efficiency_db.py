@@ -15,11 +15,11 @@ async def create_efficiency_tables_if_not_exists(db_config):
     """
     try:
         conn = await asyncpg.connect(
-            host=db_config['host'],
-            port=db_config['port'],
-            user=db_config['user'],
-            password=db_config['password'],
-            database=db_config['database']
+            host=db_config['pg_host'],
+            port=db_config['pg_port'],
+            user=db_config['pg_user'],
+            password=db_config['pg_password'],
+            database=db_config['pg_database']
         )
         
         # Create f_krones_process_efficiency table
@@ -75,11 +75,11 @@ async def insert_efficiency_records(db_config, record_data):
     """
     try:
         conn = await asyncpg.connect(
-            host=db_config['host'],
-            port=db_config['port'],
-            user=db_config['user'],
-            password=db_config['password'],
-            database=db_config['database']
+            host=db_config['pg_host'],
+            port=db_config['pg_port'],
+            user=db_config['pg_user'],
+            password=db_config['pg_password'],
+            database=db_config['pg_database']
         )
         
         # Insert into f_krones_process_efficiency

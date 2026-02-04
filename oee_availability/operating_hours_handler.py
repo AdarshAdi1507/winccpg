@@ -3,11 +3,15 @@
 Logic:
 - Timer starts immediately when monitoring starts
 - Every 5 minutes: ALWAYS insert availability records for ALL equipment
-- If Filler is in state 128: operating_hours_production = 5 minutes
-- If Filler is NOT in state 128: operating_hours_production = 0 minutes
+- If Filler is in state 128: Fill batch_start/batch_end, operating_hours_production = 5 minutes
+- If Filler is in downtime state (8,16,32,64): Fill downtime_start/downtime_end, operating_hours_production = 0, fill appropriate downtime column
 - Records are inserted regardless of Filler state to capture all time periods
 
-Logic: Track actual operating time based on Filler state.
+State Mapping for Downtime:
+- 8  = Clean → cleaning_in_place
+- 16 = Changeover → change_over
+- 32 = Maintenance → planned_maintenance
+- 64 = Break → others
 """
 from datetime import datetime
 from PySide6.QtCore import QObject, Signal
@@ -17,8 +21,24 @@ from logger import get_logger
 
 log = get_logger("OPERATING_HOURS")
 
-# State code for Operating
-STATE_OPERATING = 128
+# State codes
+STATE_PRODUCTION = 1      # Production state (not logged)
+STATE_CLEAN = 8           # Clean - log to cleaning_in_place
+STATE_CHANGEOVER = 16     # Changeover - log to change_over
+STATE_MAINTENANCE = 32    # Maintenance - log to planned_maintenance
+STATE_BREAK = 64          # Break - log to others
+STATE_OPERATING = 128     # Operating state
+
+# Downtime states that should be tracked
+DOWNTIME_STATES = {STATE_CLEAN, STATE_CHANGEOVER, STATE_MAINTENANCE, STATE_BREAK}
+
+# State to column mapping for downtime
+STATE_TO_COLUMN = {
+    STATE_CLEAN: 'cleaning_in_place',
+    STATE_CHANGEOVER: 'change_over',
+    STATE_MAINTENANCE: 'planned_maintenance',
+    STATE_BREAK: 'others'
+}
 
 # Tracking interval (5 minutes in seconds)
 TRACKING_INTERVAL = 5 * 60  # 300 seconds
@@ -118,10 +138,10 @@ class OperatingHoursHandler(QObject):
                 await asyncio.sleep(TRACKING_INTERVAL)
                 current_time = datetime.now()
                 
-                # Always insert, but with different operating_hours based on Filler state
-                is_operating = (self.filler_state == STATE_OPERATING)
-                log.info(f"[5-MIN] Inserting for ALL equipment (Filler state={self.filler_state}, operating={is_operating})")
-                await self._insert_for_all_equipment(current_time, is_operating)
+                # Determine record type based on Filler state
+                current_state = self.filler_state
+                log.info(f"[5-MIN] Inserting for ALL equipment (Filler state={current_state})")
+                await self._insert_for_all_equipment(current_time, current_state)
                 
                 self.last_tracking_time = current_time
         
@@ -131,13 +151,13 @@ class OperatingHoursHandler(QObject):
         except Exception as e:
             log.exception(f"Error in tracking loop: {e}")
     
-    async def _insert_for_all_equipment(self, current_time, is_operating):
+    async def _insert_for_all_equipment(self, current_time, filler_state):
         """
         Insert operating hours records for ALL equipment.
         
         Args:
             current_time: Current timestamp
-            is_operating: True if Filler is in state 128, False otherwise
+            filler_state: Current Filler state code
         """
         if self.last_tracking_time is None:
             log.warning("No last tracking time, skipping insert")
@@ -147,10 +167,18 @@ class OperatingHoursHandler(QObject):
         time_delta = (current_time - self.last_tracking_time).total_seconds()
         interval_minutes = round(time_delta / 60.0, 2)
         
-        # Set operating_hours_production: full interval if operating, 0 if not
-        operating_minutes = interval_minutes if is_operating else 0.0
+        # Determine record type based on Filler state
+        is_operating = (filler_state == STATE_OPERATING)
+        is_downtime = (filler_state in DOWNTIME_STATES and filler_state != STATE_PRODUCTION)
         
-        log.info(f"[INSERT] Interval: {interval_minutes:.2f} min, Operating time: {operating_minutes:.2f} min for {len(ALL_EQUIPMENT)} equipment")
+        if is_operating:
+            log.info(f"[INSERT] Operating (state={filler_state}) - Interval: {interval_minutes:.2f} min for {len(ALL_EQUIPMENT)} equipment")
+        elif is_downtime:
+            downtime_column = STATE_TO_COLUMN.get(filler_state, 'others')
+            log.info(f"[INSERT] Downtime (state={filler_state}) - {downtime_column} - Interval: {interval_minutes:.2f} min for {len(ALL_EQUIPMENT)} equipment")
+        else:
+            # For any other state (0=undefined, 1=production, etc.), insert with batch times and 0 operating hours
+            log.info(f"[INSERT] Non-operating state ({filler_state}) - Interval: {interval_minutes:.2f} min for {len(ALL_EQUIPMENT)} equipment")
         
         # Import here to avoid circular dependency
         from oee_availability.oee_db import insert_oee_availability_record
@@ -160,14 +188,36 @@ class OperatingHoursHandler(QObject):
         # Insert record for each equipment
         for equipment in ALL_EQUIPMENT:
             try:
-                # Build record - only include columns that exist in the table
-                record_data = {
-                    'line_id': equipment['line_id'],
-                    'equipment_id': equipment['equipment_id'],
-                    'batch_start': self.last_tracking_time,
-                    'batch_end': current_time,
-                    'operating_hours_production': operating_minutes
-                }
+                # Build record based on state
+                if is_operating:
+                    # Operating: Use batch_start/batch_end, set operating_hours_production
+                    record_data = {
+                        'line_id': equipment['line_id'],
+                        'equipment_id': equipment['equipment_id'],
+                        'batch_start': self.last_tracking_time,
+                        'batch_end': current_time,
+                        'operating_hours_production': interval_minutes
+                    }
+                elif is_downtime:
+                    # Downtime: Use downtime_start/downtime_end, set downtime column, operating_hours_production = 0
+                    downtime_column = STATE_TO_COLUMN.get(filler_state, 'others')
+                    record_data = {
+                        'line_id': equipment['line_id'],
+                        'equipment_id': equipment['equipment_id'],
+                        'downtime_start': self.last_tracking_time,
+                        'downtime_end': current_time,
+                        'operating_hours_production': 0.0,
+                        downtime_column: interval_minutes
+                    }
+                else:
+                    # Other states: Use batch_start/batch_end, operating_hours_production = 0
+                    record_data = {
+                        'line_id': equipment['line_id'],
+                        'equipment_id': equipment['equipment_id'],
+                        'batch_start': self.last_tracking_time,
+                        'batch_end': current_time,
+                        'operating_hours_production': 0.0
+                    }
                 
                 # Insert to database
                 success, availability_id = await insert_oee_availability_record(
@@ -187,7 +237,7 @@ class OperatingHoursHandler(QObject):
         
         if success_count > 0:
             log.info(f"[SUCCESS] Inserted {success_count}/{len(ALL_EQUIPMENT)} availability records")
-            self.operating_hours_recorded.emit(operating_minutes, success_count)
+            self.operating_hours_recorded.emit(interval_minutes, success_count)
         else:
             error_msg = "Failed to insert any operating hours records"
             log.error(f"[ERROR] {error_msg}")

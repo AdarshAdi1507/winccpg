@@ -229,9 +229,13 @@ class OEEPerformanceHandler(QObject):
             log.warning("No last tracking time, skipping")
             return
         
-        # Calculate operating time
+        # Calculate time delta
         time_delta = (current_time - self.last_tracking_time).total_seconds()
-        operating_minutes = round(time_delta / 60.0, 2)
+        interval_minutes = round(time_delta / 60.0, 2)
+        
+        # Set operating_hours_production: full interval if Filler operating, 0 if not
+        is_operating = (self.filler_state == STATE_OPERATING)
+        operating_minutes = interval_minutes if is_operating else 0.0
         
         success_count = 0
         
@@ -245,7 +249,7 @@ class OEEPerformanceHandler(QObject):
                 # Get speed
                 machine_speed = data["speed"]
                 
-                log.info(f"  [{eq_name}] current={current_bottles}, baseline={baseline}, delta={bottle_delta}, speed={machine_speed:.2f}, mins={operating_minutes:.2f}")
+                log.info(f"  [{eq_name}] current={current_bottles}, baseline={baseline}, delta={bottle_delta}, speed={machine_speed:.2f}, operating_mins={operating_minutes:.2f}")
                 
                 # Build record - only columns that exist in f_krones_oee_performance
                 # Columns: performance_id (auto), equipment_id, line_id, batch_start, batch_end,
