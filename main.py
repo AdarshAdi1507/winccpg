@@ -40,6 +40,7 @@ from oee_availability.time_quality_handler import TimeQualityHandler, TimeQualit
 from oee_availability.time_quality_db import create_time_quality_table_if_not_exists
 from oee_availability.efficiency_handler import EfficiencyHandler, EfficiencySubHandler
 from oee_availability.efficiency_db import create_efficiency_tables_if_not_exists
+from oee_availability.equipment_status_handler import EquipmentStatusHandler, EquipmentStatusSubHandler
 
 
 log = get_logger("MAIN")
@@ -103,6 +104,10 @@ class App:
         # Efficiency tracking components
         self.efficiency_handler = None
         self.efficiency_subscription = None
+        
+        # Equipment Status tracking components
+        self.equipment_status_handler = None
+        self.equipment_status_subscription = None
     
     def update_record_count(self, count):
         """Callback from db_writer to update UI with record count"""
@@ -765,9 +770,20 @@ class App:
                 # Create tables if not exists
                 await create_efficiency_tables_if_not_exists(self.config)
             
+            # ====== EQUIPMENT STATUS SETUP ======
+            if self.equipment_status_handler is None:
+                self.equipment_status_handler = EquipmentStatusHandler(self.config)
+                
+                # Connect signals for UI updates
+                self.equipment_status_handler.batch_inserted.connect(self._on_equipment_status_batch_inserted)
+                self.equipment_status_handler.insert_failed.connect(self._on_equipment_status_error)
+                
+                # Start monitoring (creates table and starts timer)
+                await self.equipment_status_handler.start_monitoring()
+            
             await asyncio.sleep(0.01)
             
-            # Get tags to monitor from ALL configs (Availability, Performance, Quality, Downtime, Operating Hours, Performance Operating Hours, Dashboard, Equipment Speed, Time Quality, Efficiency)
+            # Get tags to monitor from ALL configs (Availability, Performance, Quality, Downtime, Operating Hours, Performance Operating Hours, Dashboard, Equipment Speed, Time Quality, Efficiency, Equipment Status)
             availability_tags = self.oee_handler.get_all_subscribed_tags()
             performance_tags = self.oee_performance_handler.get_all_monitored_tags()
             quality_tags = self.oee_quality_handler.get_all_monitored_tags()
@@ -778,9 +794,10 @@ class App:
             equipment_speed_tags = self.equipment_speed_handler.get_monitored_tags()
             time_quality_tags = self.time_quality_handler.get_monitored_tags()
             efficiency_tags = self.efficiency_handler.get_monitored_tags()
+            equipment_status_tags = self.equipment_status_handler.get_all_monitored_tags()
             
             # Combine unique tags (avoid duplicates)
-            all_oee_tags = list(set(availability_tags + performance_tags + quality_tags + [downtime_tag] + operating_hours_tags + performance_operating_hours_tags + dashboard_subarea13_tags + equipment_speed_tags + time_quality_tags + efficiency_tags))
+            all_oee_tags = list(set(availability_tags + performance_tags + quality_tags + [downtime_tag] + operating_hours_tags + performance_operating_hours_tags + dashboard_subarea13_tags + equipment_speed_tags + time_quality_tags + efficiency_tags + equipment_status_tags))
 
             
             enabled_equipment = list(set(
@@ -851,6 +868,7 @@ class App:
             equipment_speed_nodes = [(nid, tname) for nid, tname in nodes_to_subscribe if tname in equipment_speed_tags]
             time_quality_nodes = [(nid, tname) for nid, tname in nodes_to_subscribe if tname in time_quality_tags]
             efficiency_nodes = [(nid, tname) for nid, tname in nodes_to_subscribe if tname in efficiency_tags]
+            equipment_status_nodes = [(nid, tname) for nid, tname in nodes_to_subscribe if tname in equipment_status_tags]
             
             await asyncio.sleep(0.01)
             
@@ -1011,11 +1029,27 @@ class App:
                 efficiency_subscribed = await self.subscribe_oee_tags(efficiency_nodes, self.efficiency_subscription)
                 log.info(f"Subscribed to {efficiency_subscribed} efficiency tag(s)")
             
-            total_subscribed = len(availability_nodes) + len(performance_nodes) + len(quality_nodes) + downtime_subscribed + operating_hours_subscribed + performance_operating_hours_subscribed + dashboard_subarea13_subscribed + equipment_speed_subscribed + time_quality_subscribed + efficiency_subscribed
+            # ====== CREATE EQUIPMENT STATUS SUBSCRIPTION ======
+            equipment_status_subscribed = 0
+            if equipment_status_nodes:
+                node_tag_map_equip_status = {node_id: tag_name for node_id, tag_name in equipment_status_nodes}
+                equip_status_sub_handler = EquipmentStatusSubHandler(self.equipment_status_handler, node_tag_map_equip_status)
+                
+                if self.equipment_status_subscription is None:
+                    self.equipment_status_subscription = await self.client.create_subscription(100, equip_status_sub_handler)
+                    log.info("Equipment Status subscription created with 100ms interval")
+                
+                await asyncio.sleep(0.05)
+                
+                # Subscribe to equipment status tags
+                equipment_status_subscribed = await self.subscribe_oee_tags(equipment_status_nodes, self.equipment_status_subscription)
+                log.info(f"Subscribed to {equipment_status_subscribed} equipment status tag(s)")
+            
+            total_subscribed = len(availability_nodes) + len(performance_nodes) + len(quality_nodes) + downtime_subscribed + operating_hours_subscribed + performance_operating_hours_subscribed + dashboard_subarea13_subscribed + equipment_speed_subscribed + time_quality_subscribed + efficiency_subscribed + equipment_status_subscribed
             
             if total_subscribed > 0:
                 self.oee_window.set_monitoring_state(True)
-                info_msg = f"Monitoring {len(availability_nodes)} availability + {len(performance_nodes)} performance + {len(quality_nodes)} quality + {downtime_subscribed} downtime + {operating_hours_subscribed} operating hours + {performance_operating_hours_subscribed} performance operating hours + {dashboard_subarea13_subscribed} dashboard + {equipment_speed_subscribed} equipment speed + {time_quality_subscribed} time quality + {efficiency_subscribed} efficiency tags."
+                info_msg = f"Monitoring {len(availability_nodes)} availability + {len(performance_nodes)} performance + {len(quality_nodes)} quality + {downtime_subscribed} downtime + {operating_hours_subscribed} operating hours + {performance_operating_hours_subscribed} performance operating hours + {dashboard_subarea13_subscribed} dashboard + {equipment_speed_subscribed} equipment speed + {time_quality_subscribed} time quality + {efficiency_subscribed} efficiency + {equipment_status_subscribed} equipment status tags."
                 if failed_validation:
                     info_msg += f" ({len(failed_validation)} failed validation)"
                 self.oee_window.show_info(info_msg)
@@ -1042,6 +1076,8 @@ class App:
                     asyncio.create_task(self.read_initial_time_quality_values(time_quality_nodes))
                 if efficiency_nodes:
                     asyncio.create_task(self.read_initial_efficiency_values(efficiency_nodes))
+                if equipment_status_nodes:
+                    asyncio.create_task(self.read_initial_equipment_status_values(equipment_status_nodes))
                 
                 # Polling removed - using event-driven subscriptions only
                 log.info("OEE monitoring active (event-driven via subscriptions)")
@@ -1101,6 +1137,11 @@ class App:
                 await self.dashboard_subarea13_subscription.delete()
                 self.dashboard_subarea13_subscription = None
             
+            # Delete Equipment Status subscription
+            if self.equipment_status_subscription:
+                await self.equipment_status_subscription.delete()
+                self.equipment_status_subscription = None
+            
             await asyncio.sleep(0.01)
             
             self.oee_handler = None
@@ -1110,6 +1151,11 @@ class App:
             self.operating_hours_handler = None
             self.performance_operating_hours_handler = None
             self.dashboard_subarea13_handler = None
+            
+            # Stop equipment status monitoring
+            if self.equipment_status_handler:
+                await self.equipment_status_handler.stop_monitoring()
+                self.equipment_status_handler = None
             
             if self.oee_window:
                 self.oee_window.set_monitoring_state(False)
@@ -1338,6 +1384,21 @@ class App:
         log.error(f"Efficiency error: {error_message}")
         if self.oee_window:
             self.oee_window.show_error(f"Efficiency error: {error_message}")
+    
+    def _on_equipment_status_batch_inserted(self, count, start_time, end_time):
+        """Handle equipment status batch inserted signal"""
+        try:
+            log.info(f"Equipment Status batch inserted: count={count}, {start_time.strftime('%H:%M:%S')} - {end_time.strftime('%H:%M:%S')}")
+            if self.oee_window:
+                self.oee_window.show_info(f"Equipment Status: {count} records inserted [{start_time.strftime('%H:%M:%S')} - {end_time.strftime('%H:%M:%S')}]")
+        except Exception as e:
+            log.exception(f"Error handling equipment status batch: {e}")
+    
+    def _on_equipment_status_error(self, error_message):
+        """Handle equipment status error signal"""
+        log.error(f"Equipment Status error: {error_message}")
+        if self.oee_window:
+            self.oee_window.show_error(f"Equipment Status error: {error_message}")
     
     def _on_equipment_speed_recorded(self, record_id):
         """Handle equipment speed record inserted signal"""
@@ -1643,6 +1704,24 @@ class App:
                     initial_value.Value.Value,
                     initial_value.SourceTimestamp or initial_value.ServerTimestamp
                 )
+            except Exception as e:
+                log.exception(f"Error reading initial efficiency value for {tag_name}: {e}")
+    
+    async def read_initial_equipment_status_values(self, nodes_to_subscribe):
+        """Read initial equipment status tag values."""
+        await asyncio.sleep(0.2)
+        
+        for node_id, tag_name in nodes_to_subscribe:
+            await asyncio.sleep(0.05)
+            
+            try:
+                node = self.client.get_node(node_id)
+                initial_value = await node.read_data_value()
+                self.equipment_status_handler.update_tag_value(
+                    tag_name,
+                    initial_value.Value.Value
+                )
+                log.info(f"Initial equipment status value read: {tag_name} = {initial_value.Value.Value}")
                 log.info(f"Read initial value for efficiency tag: {tag_name} = {initial_value.Value.Value}")
             except Exception as e:
                 log.error(f"Failed to read initial value for efficiency tag {tag_name}: {e}")

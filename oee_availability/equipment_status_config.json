@@ -1,0 +1,144 @@
+{
+    "table_name": "f_krones_production_progress_equipment_status",
+    "tracking_interval": 60,
+    "line_id": 1,
+    "equipment_master": {
+        "FILLER": {
+            "equipment_id": 1,
+            "equipment_name": "FILLER",
+            "status_tag": "MBPCL_KRONES_FL_WS_Cur_State_UDIntValue",
+            "enabled": true
+        },
+        "BLOW_MOULDER": {
+            "equipment_id": 2,
+            "equipment_name": "BLOW_MOULDER",
+            "status_tag": "MBPCL_KRONES_BM_WS_Cur_State_UDIntValue",
+            "enabled": true
+        },
+        "LABELLER": {
+            "equipment_id": 3,
+            "equipment_name": "LABELLER",
+            "status_tag": "MBPCL_KRONES_LB_WS_Cur_State_UDIntValue",
+            "enabled": true
+        },
+        "VARIOFLASH_H": {
+            "equipment_id": 4,
+            "equipment_name": "VARIOFLASH_H",
+            "status_tag": "MBPCL_KRONES_PK_WS_Cur_State_000_UDIntValue",
+            "enabled": true
+        },
+        "PALLETIZER": {
+            "equipment_id": 5,
+            "equipment_name": "PALLETIZER",
+            "status_tag": "MBPCL_KRONES_PT_WS_Cur_State_000_UDIntValue",
+            "enabled": true
+        }
+    },
+    "status_code_mapping": {
+        "1": {
+            "name": "Stopped",
+            "category": "Stopped",
+            "description": "Machine is at a complete standstill"
+        },
+        "2": {
+            "name": "Starting",
+            "category": "Operating",
+            "description": "Startup sequence is active / motors ramping"
+        },
+        "4": {
+            "name": "Prepared",
+            "category": "Operating",
+            "description": "Ready to run; interlocks are satisfied"
+        },
+        "8": {
+            "name": "Lack",
+            "category": "Stopped",
+            "description": "Stopped: No raw material available"
+        },
+        "16": {
+            "name": "Tailback",
+            "category": "Stopped",
+            "description": "Stopped: Output line is full (backlogged)"
+        },
+        "32": {
+            "name": "Lack Branch Line",
+            "category": "Stopped",
+            "description": "Stopped: No material on the secondary feed"
+        },
+        "64": {
+            "name": "Tailback Branch Line",
+            "category": "Stopped",
+            "description": "Stopped: Secondary output line is full"
+        },
+        "128": {
+            "name": "Operating",
+            "category": "Operating",
+            "description": "Normal active production state"
+        },
+        "256": {
+            "name": "Stopping",
+            "category": "Stopped",
+            "description": "In the process of decelerating to a stop"
+        },
+        "512": {
+            "name": "Aborting",
+            "category": "Stopped",
+            "description": "Emergency termination of the sequence"
+        },
+        "1024": {
+            "name": "Equipment Failure",
+            "category": "Stopped",
+            "description": "Internal mechanical or electrical fault"
+        },
+        "2048": {
+            "name": "External Failure",
+            "category": "Stopped",
+            "description": "Fault caused by upstream/downstream equipment"
+        },
+        "4096": {
+            "name": "Emergency Stop",
+            "category": "Stopped",
+            "description": "Safety circuit tripped (E-Stop pushed)"
+        },
+        "8192": {
+            "name": "Holding",
+            "category": "Stopped",
+            "description": "Sequence is entering a paused state"
+        },
+        "16384": {
+            "name": "Held",
+            "category": "Stopped",
+            "description": "Controlled pause; machine is stationary"
+        },
+        "32768": {
+            "name": "Idle",
+            "category": "Stopped",
+            "description": "Waiting for a command or task"
+        },
+        "65536": {
+            "name": "Unholding",
+            "category": "Operating",
+            "description": "Transitioning from Pause back to Run"
+        },
+        "131072": {
+            "name": "Suspending",
+            "category": "Stopped",
+            "description": "System-level temporary pause"
+        },
+        "262144": {
+            "name": "Unsuspending",
+            "category": "Operating",
+            "description": "Resuming from a suspended state"
+        },
+        "524288": {
+            "name": "Resetting",
+            "category": "Operating",
+            "description": "Actively clearing faults to return to Ready"
+        },
+        "1048576": {
+            "name": "Clearing",
+            "category": "Operating",
+            "description": "Removing material/data to reset the cycle"
+        }
+    }
+}

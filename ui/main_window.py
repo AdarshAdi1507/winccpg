@@ -12,6 +12,7 @@ from ui.custom_widgets import AutoClearingTableWidget
 
 class MainWindow(QWidget):
     configure_requested = Signal()  # Signal when user clicks Configure button
+    cleanup_requested = Signal()  # Signal when user clicks Cleanup Subscriptions button
     window_closed = Signal()  # Signal when window is closed
     
     def __init__(self):
@@ -44,6 +45,11 @@ class MainWindow(QWidget):
         self.fault_monitor_btn = QPushButton("Fault Monitor")
         self.fault_monitor_btn.setStyleSheet("background-color: #FF9800; color: white; font-weight: bold; padding: 8px 16px;")
         top_bar.addWidget(self.fault_monitor_btn)
+        
+        self.cleanup_btn = QPushButton("🧹 Cleanup Subscriptions")
+        self.cleanup_btn.setStyleSheet("background-color: #F44336; color: white; font-weight: bold; padding: 8px 16px;")
+        self.cleanup_btn.setToolTip("Force delete all OPC UA subscriptions (use if 'too many subscriptions' error occurs)")
+        top_bar.addWidget(self.cleanup_btn)
         
         self.configure_btn = QPushButton("Configure")
         self.configure_btn.clicked.connect(self.configure_requested.emit)
@@ -197,6 +203,15 @@ class MainWindow(QWidget):
         self.live_table.setRowCount(0)
         self.live_data_map.clear()
         self.subscribed_tags.clear()
+    
+    def show_cleanup_status(self, message, is_error=False):
+        """Show cleanup operation status"""
+        if is_error:
+            self.status.setText(f"Cleanup Error: {message}")
+            self.status.setStyleSheet("color: red; font-size: 11px;")
+        else:
+            self.status.setText(message)
+            self.status.setStyleSheet("color: green; font-size: 11px;")
     
     def closeEvent(self, event: QCloseEvent):
         """Handle window close - quit the application"""
